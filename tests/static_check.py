@@ -2600,5 +2600,15 @@ for zname, needed in [('travitell-public_html.zip',
     for need in needed:
         check(need in names16, f'{zname} contains {need}')
 
+# Regression: repeat-device login fataled on MariaDB native prepares with
+# COALESCE(NULLIF(?, ''), col) in registerUserDevice's UPDATE. The fallback
+# must stay in PHP and the NULLIF-parameter form must not return.
+_api_src = open(os.path.join(PH, 'api.php'), encoding='utf-8').read()
+check('NULLIF(?' not in _api_src,
+      'api.php free of NULLIF(?) native-prepare fatal form')
+check("$ua = $fp['userAgent'] !== ''" in _api_src
+      and 'user_agent = ?, platform = ?, screen = ?' in _api_src,
+      'registerUserDevice existing-device update uses PHP fallback + plain UPDATE')
+
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)

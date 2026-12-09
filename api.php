@@ -5297,14 +5297,18 @@ function registerUserDevice($userId, $userName, $fp, $context)
                       WHERE user_id = ? AND device_uuid_hash = ? FOR UPDATE',
                      [(int)$userId, $hash]);
     if ($existing !== null) {
-        q("UPDATE user_devices
+        // Keep the stored value when the new fingerprint field is empty.
+        // Done in PHP, not in SQL: with native prepares
+        // (ATTR_EMULATE_PREPARES=false) MariaDB fatals on a NULLIF
+        // placeholder inside COALESCE, breaking repeat-device logins.
+        $ua = $fp['userAgent'] !== '' ? $fp['userAgent'] : $existing['user_agent'];
+        $platform = $fp['platform'] !== '' ? $fp['platform'] : $existing['platform'];
+        $screen = $fp['screen'] !== '' ? $fp['screen'] : $existing['screen'];
+        q('UPDATE user_devices
            SET last_seen_at = NOW(), seen_count = seen_count + 1, last_ip = ?,
-               user_agent = COALESCE(NULLIF(?, ''), user_agent),
-               platform = COALESCE(NULLIF(?, ''), platform),
-               screen = COALESCE(NULLIF(?, ''), screen)
-           WHERE id = ?",
-          [clientIp(), $fp['userAgent'], $fp['platform'], $fp['screen'],
-           (int)$existing['id']]);
+               user_agent = ?, platform = ?, screen = ?
+           WHERE id = ?',
+          [clientIp(), $ua, $platform, $screen, (int)$existing['id']]);
         if ($existing['status'] === 'blocked') {
             audit((int)$userId,
                   'محاولة ' . $contextAr . ' من جهاز محظور — ' . $userName,
