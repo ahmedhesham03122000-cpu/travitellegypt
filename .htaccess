@@ -1,0 +1,23 @@
+# Travitell Egypt backend
+# No php_value directives here: they break PHP-FPM.
+
+Options -Indexes
+
+# Never serve configuration, schema, or the install lock over HTTP.
+<FilesMatch "^(config\.php|config\.sample\.php|schema\.sql|install\.lock)$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+    Header set Permissions-Policy "camera=(self), microphone=(), geolocation=(self)"
+    Header set Cross-Origin-Resource-Policy "same-origin"
+</IfModule>
+
+# Repo-only folders deployed alongside the site: never serve them.
+RedirectMatch 404 ^/(database|docs|tests)(/|$)
+<FilesMatch "^(install\.php|.*\.sql|.*\.md)$">
+    Require all denied
+</FilesMatch>

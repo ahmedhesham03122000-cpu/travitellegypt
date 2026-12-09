@@ -1,0 +1,4 @@
+config.php
+install.lock
+uploads/
+*.zip
