@@ -1,4 +1,6 @@
 config.php
 install.lock
-uploads/
+uploads/*
+!uploads/.htaccess
+!uploads/.gitkeep
 *.zip
