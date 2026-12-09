@@ -1369,16 +1369,24 @@ function actionBootstrap($user)
     $shifts = []; $movements = []; $expenses = new stdClass(); $commAdj = new stdClass();
     if (!$maint) {
         if ($owner) {
-            $shiftRows = qAll('SELECT s.*, sup.name AS supervisor_name, rec.name AS receiver_name
+            $shiftRows = qAll('SELECT s.*, sup.name AS supervisor_name, rec.name AS receiver_name,
+                                      ch.amount_egp AS handover_amount_egp,
+                                      ch.amount_usd AS handover_amount_usd,
+                                      ch.amount_eur AS handover_amount_eur
                                FROM shifts s
                                LEFT JOIN users sup ON sup.id = s.supervisor_id
                                LEFT JOIN users rec ON rec.id = s.receiver_id
+                               LEFT JOIN custody_handovers ch ON ch.shift_id = s.id
                                ORDER BY s.id');
         } else {
-            $shiftRows = qAll('SELECT s.*, sup.name AS supervisor_name, rec.name AS receiver_name
+            $shiftRows = qAll('SELECT s.*, sup.name AS supervisor_name, rec.name AS receiver_name,
+                                      ch.amount_egp AS handover_amount_egp,
+                                      ch.amount_usd AS handover_amount_usd,
+                                      ch.amount_eur AS handover_amount_eur
                                FROM shifts s
                                LEFT JOIN users sup ON sup.id = s.supervisor_id
                                LEFT JOIN users rec ON rec.id = s.receiver_id
+                               LEFT JOIN custody_handovers ch ON ch.shift_id = s.id
                                WHERE s.supervisor_id = ? OR (s.receiver_id = ? AND s.status = \'closed\')
                                ORDER BY s.id',
                               [(int)$user['id'], (int)$user['id']]);
@@ -1410,6 +1418,10 @@ function actionBootstrap($user)
                     'EUR' => num0($r['counted_eur']),
                 ];
             }
+            $custodyOut = null;
+            if ($r['status'] === 'closed') {
+                $custodyOut = custodyBalanceFromRow($r);
+            }
             $shifts[] = [
                 'id'                  => sid($r['id']),
                 'serial'              => (int)$r['serial'],
@@ -1425,6 +1437,8 @@ function actionBootstrap($user)
                     'EUR' => num0($r['custody_in_eur']),
                 ],
                 'counted'             => $counted,
+                'custodyOut'          => $custodyOut,
+                'balance'             => $custodyOut,
                 'receiver'            => sstr($r['receiver_name']),
                 'receiverId'          => sid($r['receiver_id']),
                 'handoverConfirmed'   => !empty($r['handover_confirmed_at']),
@@ -3110,17 +3124,9 @@ function actionReportsMorning($user)
                     . ' LIMIT 1',
                     [$bid]);
                 if ($last !== null) {
-                    if ($last['counted_egp'] !== null
-                        || $last['counted_usd'] !== null
-                        || $last['counted_eur'] !== null) {
-                        $balances = [
-                            'EGP' => (float)$last['counted_egp'],
-                            'USD' => (float)$last['counted_usd'],
-                            'EUR' => (float)$last['counted_eur'],
-                        ];
-                    } else {
-                        $balances = expectedCustody($last);
-                    }
+                    // Carried custody balance (may be negative: expenses
+                    // stay with the custody and roll to the next shift).
+                    $balances = custodyBalanceFromRow($last);
                     $entry['source'] = 'last_closed';
                     $entry['balances'] = [
                         'EGP' => num0($balances['EGP']),
@@ -4391,9 +4397,11 @@ function actionShiftsOpen($user)
                   ORDER BY closed_at DESC, id DESC LIMIT 1", [$branchId]);
     $custodyIn = ['EGP' => 0.0, 'USD' => 0.0, 'EUR' => 0.0];
     if ($prev !== null) {
-        $custodyIn['EGP'] = (float)($prev['counted_egp'] === null ? 0 : $prev['counted_egp']);
-        $custodyIn['USD'] = (float)($prev['counted_usd'] === null ? 0 : $prev['counted_usd']);
-        $custodyIn['EUR'] = (float)($prev['counted_eur'] === null ? 0 : $prev['counted_eur']);
+        // «المصروفات ماشية مع العهدة»: the carried BALANCE (expected at
+        // close, possibly negative) opens the next shift — not just the
+        // physically counted cash. custody_out_* when present, else the
+        // handover amount snapshot, else legacy counted_*.
+        $custodyIn = custodyBalanceFromRow($prev);
     }
 
     // Lock the current top serial row so concurrent opens cannot reuse a serial.
@@ -4435,6 +4443,62 @@ function actionShiftsOpen($user)
             'EUR' => num0($custodyIn['EUR']),
         ],
     ]);
+}
+
+/** True once migration-17 added shifts.custody_out_* (checked once per
+ *  request). The code tolerates the columns being absent so deploying
+ *  before the migration runs is safe: the carried balance then lives
+ *  only in custody_handovers.amount_*. */
+function custodyOutColumnsExist()
+{
+    static $exists = null;
+    if ($exists === null) {
+        try {
+            $exists = qOne("SHOW COLUMNS FROM shifts LIKE 'custody_out_egp'") !== null;
+        } catch (Throwable $e) {
+            $exists = false;
+        }
+    }
+    return $exists;
+}
+
+/** Carried custody balance of a CLOSED shift row, per currency.
+ *  Rule (Ahmed): «المصروفات تبقى ماشية مع العهدة» — expenses stay
+ *  deducted from custody and the balance, even negative (room-charge
+ *  branches with expenses but no cash), rolls to the next shift.
+ *  Source order: custody_out_* (migration-17) -> custody_handovers
+ *  amount_* snapshot (handover_amount_* when joined, else looked up)
+ *  -> legacy counted_*. */
+function custodyBalanceFromRow($row)
+{
+    $cols = ['EGP' => 'egp', 'USD' => 'usd', 'EUR' => 'eur'];
+    $out = [];
+    $handover = null;
+    foreach ($cols as $cur => $lc) {
+        $v = null;
+        if (isset($row['custody_out_' . $lc]) && $row['custody_out_' . $lc] !== null) {
+            $v = (float)$row['custody_out_' . $lc];
+        } elseif (isset($row['handover_amount_' . $lc]) && $row['handover_amount_' . $lc] !== null) {
+            $v = (float)$row['handover_amount_' . $lc];
+        }
+        if ($v === null && isset($row['id'])) {
+            if ($handover === null) {
+                $handover = qOne('SELECT amount_egp, amount_usd, amount_eur
+                                  FROM custody_handovers WHERE shift_id = ?',
+                                 [(int)$row['id']]);
+                if ($handover === null) { $handover = []; }
+            }
+            if (isset($handover['amount_' . $lc]) && $handover['amount_' . $lc] !== null) {
+                $v = (float)$handover['amount_' . $lc];
+            }
+        }
+        if ($v === null) {
+            $v = isset($row['counted_' . $lc]) && $row['counted_' . $lc] !== null
+                ? (float)$row['counted_' . $lc] : 0.0;
+        }
+        $out[$cur] = round($v, 2);
+    }
+    return $out;
 }
 
 /** Expected custody per currency for a shift, computed entirely server-side. */
@@ -4650,17 +4714,33 @@ function actionShiftsClose($user)
     $branch = getBranch((int)$shift['branch_id']);
 
     $expected = expectedCustody($shift);
+    // Carried balance = expected, even when negative: expenses stay with
+    // the custody and roll forward. Physical counted cash is >= 0, so
+    // the variance is measured against max(expected, 0): counted 0 vs
+    // expected -130 is diff 0 (the -130 is carried, not a surplus).
+    $balance = $expected;
     $diff = [
-        'EGP' => round($counted['EGP'] - $expected['EGP'], 2),
-        'USD' => round($counted['USD'] - $expected['USD'], 2),
-        'EUR' => round($counted['EUR'] - $expected['EUR'], 2),
+        'EGP' => round($counted['EGP'] - max($expected['EGP'], 0), 2),
+        'USD' => round($counted['USD'] - max($expected['USD'], 0), 2),
+        'EUR' => round($counted['EUR'] - max($expected['EUR'], 0), 2),
     ];
 
-    q("UPDATE shifts SET status = 'closed', counted_egp = ?, counted_usd = ?, counted_eur = ?,
-          receiver_id = ?, handover_note = ?, closed_by = ?, closed_at = NOW()
-       WHERE id = ?",
-      [$counted['EGP'], $counted['USD'], $counted['EUR'], $receiverId,
-       $note === '' ? null : $note, (int)$user['id'], $shiftId]);
+    if (custodyOutColumnsExist()) {
+        q("UPDATE shifts SET status = 'closed', counted_egp = ?, counted_usd = ?, counted_eur = ?,
+              custody_out_egp = ?, custody_out_usd = ?, custody_out_eur = ?,
+              receiver_id = ?, handover_note = ?, closed_by = ?, closed_at = NOW()
+           WHERE id = ?",
+          [$counted['EGP'], $counted['USD'], $counted['EUR'],
+           $balance['EGP'], $balance['USD'], $balance['EUR'], $receiverId,
+           $note === '' ? null : $note, (int)$user['id'], $shiftId]);
+    } else {
+        // Pre-migration-17: balance snapshot lives in the handover row.
+        q("UPDATE shifts SET status = 'closed', counted_egp = ?, counted_usd = ?, counted_eur = ?,
+              receiver_id = ?, handover_note = ?, closed_by = ?, closed_at = NOW()
+           WHERE id = ?",
+          [$counted['EGP'], $counted['USD'], $counted['EUR'], $receiverId,
+           $note === '' ? null : $note, (int)$user['id'], $shiftId]);
+    }
 
     q('INSERT INTO custody_handovers
          (shift_id, from_supervisor_id, to_supervisor_id,
@@ -4669,7 +4749,7 @@ function actionShiftsClose($user)
           diff_egp, diff_usd, diff_eur, note)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [$shiftId, (int)$shift['supervisor_id'], $receiverId,
-       $counted['EGP'], $counted['USD'], $counted['EUR'],
+       $balance['EGP'], $balance['USD'], $balance['EUR'],
        $expected['EGP'], $expected['USD'], $expected['EUR'],
        $diff['EGP'], $diff['USD'], $diff['EUR'], $note === '' ? null : $note]);
 
@@ -4701,6 +4781,8 @@ function actionShiftsClose($user)
         'counted'  => ['EGP' => num0($counted['EGP']), 'USD' => num0($counted['USD']), 'EUR' => num0($counted['EUR'])],
         'expected' => ['EGP' => num0($expected['EGP']), 'USD' => num0($expected['USD']), 'EUR' => num0($expected['EUR'])],
         'diff'     => ['EGP' => num0($diff['EGP']), 'USD' => num0($diff['USD']), 'EUR' => num0($diff['EUR'])],
+        'custodyOut' => ['EGP' => num0($balance['EGP']), 'USD' => num0($balance['USD']), 'EUR' => num0($balance['EUR'])],
+        'balance'  => ['EGP' => num0($balance['EGP']), 'USD' => num0($balance['USD']), 'EUR' => num0($balance['EUR'])],
         'closePhotos' => $closePhotoKinds,
     ]);
 }

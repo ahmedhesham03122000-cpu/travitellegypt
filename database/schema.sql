@@ -230,6 +230,11 @@ CREATE TABLE IF NOT EXISTS shifts (
     counted_egp DECIMAL(12,2) NULL DEFAULT NULL,
     counted_usd DECIMAL(12,2) NULL DEFAULT NULL,
     counted_eur DECIMAL(12,2) NULL DEFAULT NULL,
+    -- Carried custody balance at close (= expected, may be negative:
+    -- expenses stay with the custody and roll to the next shift).
+    custody_out_egp DECIMAL(12,2) NULL DEFAULT NULL,
+    custody_out_usd DECIMAL(12,2) NULL DEFAULT NULL,
+    custody_out_eur DECIMAL(12,2) NULL DEFAULT NULL,
     receiver_id INT UNSIGNED NULL DEFAULT NULL,
     handover_note VARCHAR(255) NULL DEFAULT NULL,
     handover_confirmed_at DATETIME NULL DEFAULT NULL,

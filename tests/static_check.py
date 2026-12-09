@@ -2610,5 +2610,35 @@ check("$ua = $fp['userAgent'] !== ''" in _api_src
       and 'user_agent = ?, platform = ?, screen = ?' in _api_src,
       'registerUserDevice existing-device update uses PHP fallback + plain UPDATE')
 
+# Custody balance carry-forward (migration 17): expenses stay with the
+# custody; negative balance rolls to the next shift, diff vs max(exp,0).
+_html_src = open(os.path.join(PH, 'index.html'), encoding='utf-8').read()
+_schema_src = open(os.path.join(ROOT, 'schema.sql'), encoding='utf-8').read()
+_schema_pub = open(os.path.join(PH, 'schema.sql'), encoding='utf-8').read()
+check(_schema_src == _schema_pub, 'schema.sql copies identical (custody balance)')
+for col in ['custody_out_egp', 'custody_out_usd', 'custody_out_eur']:
+    check(col in _schema_src, f'schema has shifts.{col}')
+check(os.path.isfile(os.path.join(ROOT, 'migration-17-custody-balance.sql')),
+      'migration-17-custody-balance.sql exists')
+_mig17 = open(os.path.join(ROOT, 'migration-17-custody-balance.sql'), encoding='utf-8').read()
+check('ADD COLUMN IF NOT EXISTS custody_out_egp' in _mig17,
+      'migration-17 idempotent custody_out columns')
+check('function custodyBalanceFromRow' in _api_src
+      and 'function custodyOutColumnsExist' in _api_src
+      and "SHOW COLUMNS FROM shifts LIKE 'custody_out_egp'" in _api_src,
+      'api.php custody balance helper + column-tolerant deploy')
+check("max($expected['EGP'], 0)" in _api_src and '$balance = $expected;' in _api_src,
+      'shift close diff vs max(expected,0), balance = expected')
+check("$balance['EGP'], $balance['USD'], $balance['EUR']," in _api_src,
+      'handover amount snapshots carried balance')
+check("'custodyOut'" in _api_src and "'balance'" in _api_src,
+      'bootstrap/close expose custodyOut + balance')
+check('$custodyIn = custodyBalanceFromRow($prev);' in _api_src,
+      'shift open custody_in from carried balance')
+check('Math.max(now[cur], 0)' in _html_src
+      and 'shift.custodyOut' in _html_src
+      and 'رصيد عهدة بالسالب — مصروفات مرحّلة' in _html_src,
+      'UI diff vs max(expected,0) + negative-balance Arabic label')
+
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)

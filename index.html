@@ -835,15 +835,25 @@
         });
         return out;
       }
-      function shiftCustodyOut(shift) { // للوردية المقفلة: المعدود فعلياً هو المسلّم
+      /* رصيد العهدة المرحّل للوردية المقفلة = المتوقع عند التقفيل حتى لو
+         بالسالب (المصروفات ماشية مع العهدة وتترحّل للوردية التالية).
+         الخادم يبعته custodyOut/balance؛ المعدود نقدية فعلية فقط. */
+      function shiftCustodyOut(shift) {
+        if (shift.custodyOut) return Object.assign({}, shift.custodyOut);
+        if (shift.balance) return Object.assign({}, shift.balance);
         return shift.counted ? Object.assign({}, shift.counted) : shiftCustodyNow(shift);
       }
       function shiftDiff(shift) {
         if (!shift.counted) return null;
         const now = shiftCustodyNow(shift), d = {};
-        CURS.forEach(cur => { d[cur] = shift.counted[cur] - now[cur]; });
+        /* الفرق ضد max(المتوقع, صفر): معدود صفر ومتوقع ‎-130 = فرق صفر،
+           والسالب يترحّل كرصيد مش زيادة وهمية */
+        CURS.forEach(cur => { d[cur] = Math.round((shift.counted[cur] - Math.max(now[cur], 0)) * 100) / 100; });
         return d;
       }
+      const custodyHasNegative = c => !!c && CURS.some(cur => (c[cur] || 0) < 0);
+      const custodyNegNote = c => custodyHasNegative(c)
+        ? '<span class="pill red">رصيد عهدة بالسالب — مصروفات مرحّلة للوردية التالية</span>' : "";
       function safeBalance(cur) { return S.withdrawals.filter(w => w.currency === cur).reduce((a, w) => a + w.amount, 0); }
       function todayShifts() { return S.shifts.filter(s => s.date === TODAY); }
       function todayMoves() { return S.movements.filter(m => m.date === TODAY); }
@@ -1677,9 +1687,10 @@
             '<div class="kv"><span>كاش محصّل (ج.م)</span><b class="num">' + money(shiftCash(sh, "EGP")) + '</b></div>' +
             '<div class="kv"><span>مصروفات تشغيل</span><b class="num">' + money(shiftExpenses(sh)) + '</b></div>' +
             (sh.status === "open"
-              ? '<div class="kv"><span>العهدة الحالية المتوقعة</span><b class="num" style="color:var(--green)">' + custodyLine(now) + '</b></div>' +
+              ? '<div class="kv"><span>العهدة الحالية المتوقعة (رصيد مرحّل)</span><b class="num" style="color:' + (custodyHasNegative(now) ? "var(--red,#c0392b)" : "var(--green)") + '">' + custodyLine(now) + '</b></div>' + custodyNegNote(now) +
                 '<div class="kv"><span>حركات الوردية</span><b class="num">' + movesOfShift(sh.id).filter(m => m.status !== "cancelled").length + ' حركة' + (openCount ? ' · <span style="color:var(--amber)">' + openCount + ' مفتوحة</span>' : "") + "</b></div>"
-              : '<div class="kv"><span>العهدة المسلّمة فعلياً</span><b class="num" style="color:var(--green)">' + custodyLine(out) + '</b></div>' +
+              : '<div class="kv"><span>رصيد العهدة المرحّل للوردية التالية</span><b class="num" style="color:' + (custodyHasNegative(out) ? "var(--red,#c0392b)" : "var(--green)") + '">' + custodyLine(out) + '</b></div>' + custodyNegNote(out) +
+                '<div class="kv"><span>النقدية المعدودة فعلياً</span><b class="num">' + custodyLine(sh.counted || { EGP: 0, USD: 0, EUR: 0 }) + '</b></div>' +
                 '<div class="kv"><span>المستلم (مشرف الوردية التالية)</span><b>' + esc(sh.receiver || "—") + "</b></div>" +
                 '<div class="kv"><span>تأكيد الاستلام</span>' + (sh.handoverConfirmed
                   ? '<span class="pill green">أكّد ' + esc(sh.receiver || "") + " الاستلام" + (sh.handoverConfirmedAt ? " · " + esc(sh.handoverConfirmedAt) : "") + "</span>"
@@ -1787,7 +1798,7 @@
         const saved = { counted: null, receiverId: "", note: "" };
         const readForm = () => {
           const counted = {};
-          CURS.forEach(cur => { const el = $("#cnt_" + cur); counted[cur] = el ? (Number(el.value) || 0) : now[cur]; });
+          CURS.forEach(cur => { const el = $("#cnt_" + cur); counted[cur] = el ? Math.max(Number(el.value) || 0, 0) : Math.max(now[cur], 0); });
           saved.counted = counted;
           if ($("#csReceiver")) saved.receiverId = $("#csReceiver").value;
           if ($("#csNote")) saved.note = $("#csNote").value;
@@ -1810,11 +1821,12 @@
             '<div class="tbl-wrap"><table style="min-width:0"><thead><tr><th>العملة</th><th>عهدة أول الوردية</th><th>+ كاش محصّل</th><th>− مصروفات / مسحوبات</th><th>= المتوقع</th><th>المعدود فعلياً</th></tr></thead><tbody>' +
             CURS.map(cur => {
               const ded = (cur === "EGP" ? shiftExpenses(sh) : 0) + (sh.withdrawn[cur] || 0);
-              const val = saved.counted ? saved.counted[cur] : now[cur];
+              const val = saved.counted ? saved.counted[cur] : Math.max(now[cur], 0);
               return "<tr><td><span class='cur-tag'>" + cur + "</span></td><td class='num'>" + fmt(sh.custodyIn[cur]) + "</td><td class='num'>" + fmt(shiftCash(sh, cur)) + "</td><td class='num'>" + fmt(ded) + "</td><td class='num'><b>" + fmt(now[cur]) + "</b></td>" +
                 "<td><input class='cell-inp' type='number' min='0' step='any' id='cnt_" + cur + "' value='" + val + "' /></td></tr>";
             }).join("") +
-            "</tbody></table></div>" +
+            "</tbody></table></div>" + (custodyHasNegative(now)
+              ? '<div class="warn-box" style="margin-top:10px">رصيد عهدة بالسالب — مصروفات مرحّلة: المتوقع بالسالب يترحّل كرصيد للوردية التالية، والمعدود نقدية فعلية (صفر على الأقل) والفرق يُحسب ضد صفر فلا تظهر زيادة وهمية.</div>' : "") +
             '<div class="form-grid" style="margin-top:14px"><div class="field"><label>المستلم — مشرف الوردية التالية لنفس الفرع (إلزامي)</label><select id="csReceiver">' + receiverOpts.map(r => '<option value="' + esc(r.id) + '"' + (r.id === saved.receiverId ? " selected" : "") + '>' + esc(r.name) + (r.id === sh.supervisorId ? " (نفس المشرف — الوردية التالية له أيضاً)" : "") + "</option>").join("") + '</select><span class="hint">العهدة مرتبطة بالمستلم بالاسم — ستصله كمهمة تأكيد استلام، وتُفتح ورديته التالية بهذه العهدة</span></div>' +
             '<div class="field"><label>ملاحظات التسليم</label><input id="csNote" placeholder="اختياري" value="' + esc(saved.note) + '" /></div></div>' +
             '<div class="form-grid" style="margin-top:14px">' +
@@ -1822,7 +1834,7 @@
             photoSlot("revenue_sheet", "صورة كشف الإيراد", sheetPhoto) +
             '</div><span class="hint">صور التقفيل بتظهر للإدارة فقط — للمالك ومشرف الوردية وحاملي صلاحية عرض العهدة في الفرع</span>' +
             '<div class="err-box" id="csErr" style="display:none;margin-top:12px"></div>' +
-            '<div class="warn-box" style="margin-top:12px">بالتقفيل تُقفل كل تعديلات هذه الوردية نهائياً، وتنتقل العهدة المعدودة إلى المستلم المحدد بالاسم — وتبقى «بانتظار تأكيد الاستلام» حتى يأكّدها المستلم بنفسه أو يفتح ورديته التالية.</div>' +
+            '<div class="warn-box" style="margin-top:12px">بالتقفيل تُقفل كل تعديلات هذه الوردية نهائياً، وينتقل رصيد العهدة (حتى لو بالسالب — المصروفات ماشية مع العهدة) إلى المستلم المحدد بالاسم — ويبقى «بانتظار تأكيد الاستلام» حتى يأكّده المستلم بنفسه أو يفتح ورديته التالية.</div>' +
             "</div>" +
             '<div class="modal-f"><button type="submit" class="btn btn-red">تقفيل الوردية وتسليم العهدة</button><button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>', true);
           $$("[data-sc-capture]").forEach(btn => btn.onclick = () => {
@@ -1861,7 +1873,7 @@
               return;
             }
             confirmDlg("تأكيد تقفيل الوردية",
-              '<p style="font-weight:700;line-height:1.8;margin:0">سيتم تقفيل وردية ' + sh.type + " — " + branchById(sh.branchId).name + " (مسلسل " + sh.serial + ") وتسليم عهدة <b>" + custodyLine(counted) + "</b> إلى المشرف " + esc(receiver) + " بالاسم، وستبقى بانتظار تأكيد استلامه. لا يمكن التراجع عن التقفيل.</p>",
+              '<p style="font-weight:700;line-height:1.8;margin:0">سيتم تقفيل وردية ' + sh.type + " — " + branchById(sh.branchId).name + " (مسلسل " + sh.serial + ") وتسليم رصيد عهدة مرحّل <b>" + custodyLine(now) + "</b> (المعدود فعلياً " + custodyLine(counted) + ") إلى المشرف " + esc(receiver) + " بالاسم، وسيبقى بانتظار تأكيد استلامه. لا يمكن التراجع عن التقفيل.</p>",
               "نعم، قفّل وسلّم", async () => {
                 const r = await mutate("shifts.close", { shift_id: sh.id, counted, receiver_id: receiverId || null, note: handoverNote, cash_photo: cashPhoto, revenue_sheet_photo: sheetPhoto }, "قُفلت الوردية وسُلّمت العهدة إلى " + receiver + " — بانتظار تأكيد استلامه");
                 if (r) refresh();
@@ -3583,7 +3595,8 @@
                 '<div class="kv" style="border:0"><span>صافي الوردية</span><b class="num" style="color:var(--green)">' + fmt(netShift) + '</b></div>' +
                 '<div class="kv" style="border:0"><span>العهدة السابقة (ج.م)</span><b class="num">' + fmt(sh.custodyIn.EGP) + '</b></div>' +
                 '<div class="kv" style="border:0"><span>مسحوبات للخزنة (ج.م)</span><b class="num">' + fmt(sh.withdrawn.EGP || 0) + '</b></div>' +
-                '<div class="kv" style="border:0"><span>تصفية العهدة: سابقة + كاش − مصروفات تشغيل − مسحوبات للخزنة</span><b class="num" style="color:var(--green)">' + fmt(settle) + " ج.م</b></div>" +
+                '<div class="kv" style="border:0"><span>رصيد العهدة المرحّل: سابقة + كاش − مصروفات تشغيل − مسحوبات للخزنة</span><b class="num" style="color:' + (settle < 0 ? "var(--red,#c0392b)" : "var(--green)") + '">' + fmt(settle) + " ج.م</b></div>" +
+                (settle < 0 ? '<div class="kv" style="border:0"><span>تنبيه</span>' + custodyNegNote({ EGP: settle, USD: 0, EUR: 0 }) + "</div>" : "") +
               "</div></div>"
             : '<div class="card">' + emptyHTML("لا توجد حركات مقفلة في هذه الوردية بعد — يظهر الكشف بمجرد إقفال أول حركة") + "</div>") +
           (canViewClosePhotos(sh)
@@ -3614,7 +3627,7 @@
         return sheetHead(sh.serial, "كشف إيرادات") +
           '<div class="meta"><span>الفرع: ' + esc(branchById(sh.branchId).name) + "</span><span>الوردية: " + sh.type + "</span><span>التاريخ: " + sh.date + "</span><span>اسم المشرف: " + esc(sh.supervisor) + "</span></div>" +
           "<table><thead><tr><th>م</th><th>رقم السيارة</th><th>اسم السائق</th><th>كم خروج</th><th>كم دخول</th><th>محصّل كاش — مصري</th><th>دولار</th><th>يورو</th><th>فيزا</th><th>آجل فندق</th><th>إضافة على الغرفة</th><th>آجل كازينو</th><th>ملاحظات</th><th>عمولة</th><th>كارتة</th><th>بنزين</th></tr></thead><tbody>" + rows + "</tbody></table>" +
-          '<div class="tot-box"><div>إجمالي الإيرادات<b>' + fmt(revEGP) + ' ج.م</b></div><div>إجمالي المصروفات<b>' + fmt(totalExp) + ' ج.م</b></div><div>صافي الوردية<b>' + fmt(net) + ' ج.م</b></div><div>العهدة السابقة<b>' + fmt(sh.custodyIn.EGP) + ' ج.م</b></div><div>مسحوبات للخزنة<b>' + fmt(sh.withdrawn.EGP || 0) + ' ج.م</b></div><div>الإجمالي (عهدة التسليم)<b>' + fmt(sh.custodyIn.EGP + shiftCash(sh, "EGP") - T.op - (sh.withdrawn.EGP || 0)) + " ج.م</b></div></div>" +
+          '<div class="tot-box"><div>إجمالي الإيرادات<b>' + fmt(revEGP) + ' ج.م</b></div><div>إجمالي المصروفات<b>' + fmt(totalExp) + ' ج.م</b></div><div>صافي الوردية<b>' + fmt(net) + ' ج.م</b></div><div>العهدة السابقة<b>' + fmt(sh.custodyIn.EGP) + ' ج.م</b></div><div>مسحوبات للخزنة<b>' + fmt(sh.withdrawn.EGP || 0) + ' ج.م</b></div><div>الإجمالي (رصيد العهدة المرحّل)<b>' + fmt(sh.custodyIn.EGP + shiftCash(sh, "EGP") - T.op - (sh.withdrawn.EGP || 0)) + " ج.م</b></div></div>" +
           '<div class="signs"><div class="sg"><div class="line">توقيع المشرف: ' + esc(sh.supervisor) + '</div></div><div class="sg"><div class="line">توقيع المحاسب</div></div></div>';
       }
 
@@ -3651,7 +3664,8 @@
           const now = shiftCustodyNow(sh);
           return '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3>' + esc(branchById(sh.branchId).name) + '</h3><div class="sup">المشرف: ' + esc(sh.supervisor) + " · وردية " + sh.type + " · مسلسل " + sh.serial + "</div></div>" +
             '<span class="pill green"><span class="dotp"></span>عهدة جارية</span></div>' +
-            CURS.map(cur => '<div class="kv"><span>المتاح حالياً — ' + cur + '</span><b class="num">' + money(now[cur], cur) + '</b></div>' +
+            custodyNegNote(now) +
+            CURS.map(cur => '<div class="kv"><span>رصيد العهدة الحالي — ' + cur + '</span><b class="num">' + money(now[cur], cur) + '</b></div>' +
               '<div style="font-size:11.5px;color:var(--muted);font-weight:600;margin-top:-4px">أول الوردية ' + fmt(sh.custodyIn[cur]) + " + كاش " + fmt(shiftCash(sh, cur)) + (cur === "EGP" ? " − مصروفات " + fmt(shiftExpenses(sh)) : "") + " − مسحوب للخزنة " + fmt(sh.withdrawn[cur] || 0) + "</div>").join("") +
             '<div class="row-actions">' + (isOwner()
               ? '<button class="btn btn-gold btn-sm" data-act="withdraw" data-id="' + sh.id + '">سحب إلى الخزنة</button>'
@@ -3662,7 +3676,7 @@
         $("#contentRoot").innerHTML =
           '<h1 class="page-title">العهدة والخزنة</h1><p class="page-sub">' + (S.role === "supervisor" ? "عهدة وردياتك أنت فقط — العهدة مرتبطة باسم مشرف الوردية المسؤول، وتنتقل من مشرف لمشرف بالاسم مع تأكيد استلام · السحب إلى الخزنة ورصيدها بصلاحية المالك فقط" : "الكاش فقط يخضع للتصفية — كل عملة منفصلة تماماً · العهدة مرتبطة باسم مشرف كل وردية وتنتقل من مشرف لمشرف مع تأكيد استلام · السحب من العهدة إلى الخزنة بصلاحية المالك فقط") + '</p>' +
           (pendingMine.length ? '<div class="card" style="margin-bottom:16px;border-color:var(--gold)"><div class="card-h"><h3>تسليمات بانتظار تأكيدك</h3><span class="pill amber">' + pendingMine.length + ' عهدة مسلّمة باسمك</span></div>' +
-            pendingMine.map(sh => '<div class="kv" style="padding-inline:18px"><span>' + esc(branchById(sh.branchId).name) + " — وردية " + sh.type + " · مسلسل " + sh.serial + " · سلّمها " + esc(sh.supervisor) + ": <b class='num'>" + custodyLine(shiftCustodyOut(sh)) + '</b></span><button class="btn btn-gold btn-sm" data-act="confirm-handover" data-id="' + sh.id + '">تأكيد استلام العهدة</button></div>').join("") + "</div>" : "") +
+            pendingMine.map(sh => '<div class="kv" style="padding-inline:18px"><span>' + esc(branchById(sh.branchId).name) + " — وردية " + sh.type + " · مسلسل " + sh.serial + " · سلّمها " + esc(sh.supervisor) + ": رصيد مرحّل <b class='num'>" + custodyLine(shiftCustodyOut(sh)) + "</b> " + custodyNegNote(shiftCustodyOut(sh)) + '</span><button class="btn btn-gold btn-sm" data-act="confirm-handover" data-id="' + sh.id + '">تأكيد استلام العهدة</button></div>').join("") + "</div>" : "") +
           '<div class="grid-3">' + (cards || '<div class="card">' + emptyHTML(S.role === "supervisor" ? "لا توجد ورديات مفتوحة باسمك الآن" : "لا توجد ورديات مفتوحة الآن") + "</div>") +
           '<article class="card branch" style="background:var(--navy);color:#fff;border-color:var(--navy)"><div class="branch-top"><div style="flex:1"><h3 style="color:#fff">الخزنة الرئيسية</h3><div class="sup" style="color:#8fa5c9">رصيدها يراه المالك فقط في النظام الفعلي — مجموع كل المسحوبات المسجلة</div></div>' +
           '<span class="pill gold" style="background:var(--gold-2);color:#231500">صلاحية المالك</span></div>' +
