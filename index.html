@@ -1370,7 +1370,29 @@
           '<div class="modal-b">' + moveBadgesHTML(m) + collectionEditsHTML(m) + "</div>" +
           '<div class="modal-f"><button class="btn btn-ghost" onclick="closeModal()">إغلاق</button></div>');
       }
-      function editCollectionModal(moveId) {
+      
+      function correctKmModal(id) {
+        const m = moveById(id); if (!m) return;
+        const car = carById(m.carId);
+        openModal(modalHead("تصحيح العداد — " + (car ? car.plate : ""),
+          "كم الخروج " + fmt(m.kmOut) + " · كم الدخول الحالي " + (m.kmIn != null ? fmt(m.kmIn) : "—")) +
+          '<form id="ckForm"><div class="modal-b"><div class="form-grid">' +
+          '<div class="field"><label>كيلومتر الدخول الصحيح</label><input type="number" id="ckKmIn" min="0" placeholder="اكتب العداد الصحيح" /><span class="hint" id="ckHint"></span><span class="err"></span></div>' +
+          '<div class="field full"><label>سبب التصحيح (إجباري)</label><input id="ckReason" placeholder="مثال: اتكتب غلط وقت التقفيل" /><span class="err"></span></div>' +
+          '</div></div><div class="modal-f"><button type="submit" class="btn btn-blue">حفظ التصحيح</button>' +
+          '<button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>');
+        const inp = $("#ckKmIn");
+        inp.oninput = () => { const v = Number(inp.value);
+          $("#ckHint").textContent = inp.value === "" ? "" : v > m.kmOut ? "كم الرحلة = " + fmt(v - m.kmOut) + " كم" : "لازم يكون أكبر من كم الخروج"; };
+        $("#ckForm").onsubmit = async e => { e.preventDefault(); clearErrs(e.target);
+          const v = Number(inp.value), reason = $("#ckReason").value.trim();
+          if (!(v > m.kmOut)) return fieldErr(inp, "كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج (" + fmt(m.kmOut) + ")");
+          if (!reason) return fieldErr($("#ckReason"), "سبب التصحيح إجباري");
+          try { await api("movements.correct_km", { movement_id: m.id, km_in: v, reason: reason });
+            await reloadState(); toast("اتصحح العداد"); closeModal(); refresh();
+          } catch (err) { toast(err.message, true); } };
+      }
+function editCollectionModal(moveId) {
         const m = moveById(moveId);
         if (!m) return;
         if (!canEditCollection(m)) { toast("تعديل التحصيل للمالك، أو لمشرف الوردية وهي مفتوحة", true); return; }
@@ -2512,7 +2534,9 @@
             ? '<button class="mini-btn" data-act="edit-collection" data-id="' + m.id + '">تعديل التحصيل</button>' : "";
           const histBtn = isCollectionEdited(m)
             ? '<button class="mini-btn" data-act="collection-history" data-id="' + m.id + '">سجل تعديل التحصيل</button>' : "";
-          const closedBtns = [chainBtn, editCollBtn, histBtn, trackBtn, ratingBtn].filter(Boolean).join("");
+          const kmFixBtn = (m.status === "closed" && canEditCollection(m))
+            ? '<button class="mini-btn" data-act="correct-km" data-id="' + m.id + '">تصحيح العداد</button>' : "";
+          const closedBtns = [chainBtn, editCollBtn, kmFixBtn, histBtn, trackBtn, ratingBtn].filter(Boolean).join("");
           const acts = m.status === "open"
             ? (canManageShift(sh)
               ? '<div class="row-actions"><button class="mini-btn" data-act="close-move" data-id="' + m.id + '">إقفال الحركة</button>' + trackBtn + '<button class="mini-btn danger" data-act="cancel-move" data-id="' + m.id + '">إلغاء</button></div>'
@@ -2990,7 +3014,7 @@
             '<select id="cmEndState"><option value="returned">رجوع للفرع</option>' +
             '<option value="outside">إنهاء عند العميل — العربية لسه بره</option></select></div>' +
           '<div class="field"><label>وقت الإنهاء</label><input id="cmInTime" value="' + nowT() + '" /></div>' +
-          '<div class="field"><label>كيلومتر الدخول</label><input type="number" id="cmKmIn" min="0" value="' + m.kmOut + '" /><span class="hint" id="cmKmHint"></span><span class="err"></span></div>' +
+          '<div class="field"><label>كيلومتر الدخول</label><input type="number" id="cmKmIn" min="0" placeholder="اكتب عداد الدخول" value="" /><span class="hint" id="cmKmHint"></span><span class="err"></span></div>' +
           (m.kmGap
             ? '<div class="warn-box" style="grid-column:1/-1;display:block">فرق عداد: المتوقع ' + fmt(m.kmGap.expectedKm) + " كم — الفعلي " + fmt(m.kmGap.actualKm) + " كم — الفرق " + signedKm(m.kmGap.diffKm) + " — السبب: " + esc(m.kmGap.reason) + "</div>"
             : '<div class="field full" id="cmGapWrap" style="display:' + (closeHasGap ? "block" : "none") + ';grid-column:1/-1"><label>سبب فرق العداد (إجباري)</label><input id="cmGapReason" placeholder="مثال: السيارة اتحركت داخل الجراج / خطأ في تسجيل الدخول السابق" /><span class="hint" id="cmGapHint">' +
@@ -3016,7 +3040,7 @@
           getPrice: () => Number(priceInp.value) || 0 }) : null;
         const upd = () => {
           const km = Number(kmInp.value) || 0;
-          $("#cmKmHint").textContent = km >= m.kmOut ? "كم الرحلة = " + fmt(km - m.kmOut) + " كم" : "";
+          $("#cmKmHint").textContent = kmInp.value === "" ? "كم الخروج " + fmt(m.kmOut) : km > m.kmOut ? "كم الرحلة = " + fmt(km - m.kmOut) + " كم" : "كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج";
           if (editor) editor.refresh();
         };
         kmInp.oninput = upd;
@@ -3026,7 +3050,8 @@
           e.preventDefault(); clearErrs(e.target);
           const kmIn = Number(kmInp.value);
           const price = isPaid ? Number(priceInp.value) : 0;
-          if (!(kmIn >= m.kmOut)) return fieldErr(kmInp, "كيلومتر الدخول يجب أن يكون أكبر من أو يساوي كيلومتر الخروج (" + fmt(m.kmOut) + ")");
+          if (isPaid && !(kmIn > m.kmOut)) return fieldErr(kmInp, "كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج (" + fmt(m.kmOut) + ")");
+          if (!isPaid && !(kmIn >= m.kmOut)) return fieldErr(kmInp, "كيلومتر الدخول يجب أن يكون أكبر من أو يساوي كيلومتر الخروج (" + fmt(m.kmOut) + ")");
           if (isPaid && !(price > 0)) return fieldErr(priceInp, "أدخل سعراً صحيحاً أكبر من صفر");
           const payments = isPaid ? editor.collect() : [];
           if (isPaid && !payments) return;
@@ -8561,6 +8586,7 @@ function qrSvg(text, pixelSize, label) {
           else if (act === "close-move") closeMoveModal(id);
           else if (act === "chain-move") { const pm = moveById(id); if (pm) addMoveModal(pm); }
           else if (act === "edit-collection") editCollectionModal(id);
+          else if (act === "correct-km") correctKmModal(id);
           else if (act === "collection-history") collectionHistoryModal(id);
           else if (act === "export-tourism") {
             const list = tourismFiltered();

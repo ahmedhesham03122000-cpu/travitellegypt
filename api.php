@@ -10636,6 +10636,9 @@ function actionMovementsClose($user)
     } else {
         $kmIn = vNum($b, ['km_in', 'kmIn'], 'عداد الدخول', true, 0, 10000000);
     }
+    if ($tripType === 'paid' && $kmIn <= (float)$movement['km_out']) {
+        failValidation('كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج (' . num0($movement['km_out']) . ') — رحلة من غير كيلومترات ما تتقفلش');
+    }
     if ($kmIn < (float)$movement['km_out']) {
         failValidation('عداد الدخول لا يمكن أن يكون أقل من عداد الخروج');
     }
@@ -10999,6 +11002,48 @@ function actionMovementsEditCollection($user)
         'custodyNote'      => $custodyNote,
         'receivableIds'    => $receivableIdsOut,
     ]);
+}
+
+
+/** Correct km_in on a closed movement (reason + audit + owner alert). */
+function actionMovementsCorrectKm($user)
+{
+    requirePerm($user, 'movements.manage');
+    $b = body();
+    $id = vInt($b, ['id', 'movement_id', 'movementId'], 'الحركة', true, 1);
+    txBegin();
+    list($movement, $shift) = getMovementForOperator($user, $id);
+    if ($movement['status'] !== 'closed') { failConflict('تصحيح العداد للحركة المقفلة فقط'); }
+    if ($shift['status'] !== 'open' && !isOwner($user)) {
+        failForbidden('تصحيح عداد حركة في وردية مقفلة للمالك فقط');
+    }
+    $kmIn = vNum($b, ['km_in', 'kmIn'], 'كيلومتر الدخول الصحيح', true, 0, 10000000);
+    $reason = trim(vStr($b, ['reason'], 'سبب التصحيح', true, 255, ''));
+    if ($reason === '') { failValidation('سبب تصحيح العداد إجباري'); }
+    $type = movementTripType($movement);
+    if ($type === 'paid' && $kmIn <= (float)$movement['km_out']) {
+        failValidation('كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج (' . num0($movement['km_out']) . ')');
+    }
+    if ($kmIn < (float)$movement['km_out']) {
+        failValidation('عداد الدخول لا يمكن أن يكون أقل من عداد الخروج');
+    }
+    $old = $movement['km_in'] === null ? null : (float)$movement['km_in'];
+    q('UPDATE movements SET km_in = ? WHERE id = ?', [$kmIn, $id]);
+    $car = getCar((int)$movement['car_id']);
+    $latest = qOne("SELECT MAX(km_in) AS mx FROM movements WHERE car_id = ? AND status = 'closed' AND km_in IS NOT NULL", [(int)$movement['car_id']]);
+    if ($latest !== null && $latest['mx'] !== null) {
+        q('UPDATE cars SET odometer = ? WHERE id = ?', [(float)$latest['mx'], (int)$movement['car_id']]);
+    }
+    audit((int)$user['id'],
+          'تصحيح كيلومتر الدخول — سيارة ' . $car['plate'] . ' — من '
+              . ($old === null ? '—' : num0($old)) . ' إلى ' . num0($kmIn)
+              . ' — السبب: ' . $reason,
+          'movement', $id, 'shift_id:' . (int)$shift['id'] . ';km_correction:1;');
+    if (function_exists('createOwnerAlert')) {
+        try { createOwnerAlert('km_correction', 'warning', 'تصحيح عداد حركة', 'سيارة ' . $car['plate'] . ' — السبب: ' . $reason, $id, (int)$shift['branch_id'], (int)$shift['id'], (int)$user['id']); } catch (Throwable $e) {}
+    }
+    txCommit();
+    out(['id' => (string)$id, 'kmIn' => num0($kmIn), 'kmTrip' => num0($kmIn - (float)$movement['km_out'])]);
 }
 
 function actionMovementsCancel($user)
@@ -12902,6 +12947,7 @@ try {
             case 'movements.close':        actionMovementsClose($user); break;
             case 'movements.cancel':       actionMovementsCancel($user); break;
             case 'movements.edit_collection': actionMovementsEditCollection($user); break;
+            case 'movements.correct_km':   actionMovementsCorrectKm($user); break;
             case 'alerts.acknowledge':     actionAlertsAcknowledge($user); break;
             case 'alerts.resolve':         actionAlertsResolve($user); break;
             case 'trip_flags.review':      actionTripFlagsReview($user); break;

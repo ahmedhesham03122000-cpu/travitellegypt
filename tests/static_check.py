@@ -2935,5 +2935,16 @@ check('function normalizePayMethod' in api and "'hotel_credit'" in api
 check('<label>التحصيل</label>' in html and 'السعر المتفق عليه' not in html,
       'movement price field labelled التحصيل')
 
+# 14) km_in strictly greater than km_out for paid trips; no silent prefill
+check("كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج" in api
+      and "$tripType === 'paid' && $kmIn <=" in api,
+      'server rejects km_in <= km_out on paid close')
+check('id="cmKmIn" min="0" placeholder="اكتب عداد الدخول" value=""' in html
+      and "value=\"' + m.kmOut" not in html.split('id="cmKmIn"')[1][:200],
+      'close form km_in starts empty, not prefilled with km_out')
+check('movements.correct_km' in api and 'تصحيح العداد' in html
+      and 'سبب تصحيح العداد إجباري' in api,
+      'closed movement km correction with mandatory reason + audit')
+
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)
