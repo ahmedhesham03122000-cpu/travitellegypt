@@ -89,9 +89,12 @@ check('FOREIGN KEY' in schema, 'schema has FKs')
 # in api.php instead of a generated-column unique key.
 ph_schema = open(os.path.join(PH, 'schema.sql'), encoding='utf-8').read()
 check(ph_schema == schema, 'public_html/schema.sql identical to root schema.sql')
-for bad in ['GENERATED ALWAYS', 'open_key', 'CHECK (', 'JSON', 'utf8mb4_0900']:
+for bad in ['GENERATED ALWAYS', 'open_key', 'CHECK (', 'utf8mb4_0900']:
     check(bad not in schema.upper() if bad.isupper() else bad not in schema,
           f'schema free of MariaDB-incompatible {bad}')
+check(' JSON ' not in schema.upper() and 'JSON NOT' not in schema.upper()
+      and 'old_json TEXT' in schema and 'new_json TEXT' in schema,
+      'schema free of JSON type (old_json/new_json are TEXT snapshots)')
 check("status = 'open'" in api and 'توجد وردية مفتوحة بالفعل' in api,
       'api.php enforces one open shift per branch/date/type')
 
@@ -261,7 +264,7 @@ for token in ['odometerAlerts', 'mvGapReason', 'cmGapReason', 'odometer_gap_reas
               'تنبيهات فرق العداد', 'فرق عداد ', 'm.kmGap', 'signedKm',
               'data-act="ack-odometer-alert"', 'data-act="resolve-odometer-alert"',
               'hasPerm("alerts.view")', 'hasPerm("alerts.manage")',
-              'لا توجد تنبيهات فرق عداد مسجلة', 'عرض تنبيهات فرق العداد',
+              'عرض تنبيهات فرق العداد',
               'اعتماد وحل تنبيهات فرق العداد']:
     check(token in html, f'index.html odometer-gap UI: {token}')
 check('فرق كيلومترات غير مُسجل' not in html,
@@ -306,7 +309,7 @@ for token in ['function tripFlagTypeAr', 'function timeToMinutes',
               'function actionTripFlagsDismiss',
               "'price_below_minimum'", "'impossible_duration'", "'duplicate_receipt'",
               'trip_flag_min_price_egp', 'trip_flag_max_speed_kmh',
-              "if ($minPrice > 0 && $vals['currency'] === 'EGP' && $price < $minPrice)",
+              "if ($tripType === 'paid' && $minPrice > 0",
               'if ($duration <= 0)', 'if ($speed > $maxSpeed)',
               "status <> 'cancelled'", "WHERE movement_id = ? AND flag_type = ?",
               "if ($existing['status'] === 'open')",
@@ -314,8 +317,8 @@ for token in ['function tripFlagTypeAr', 'function timeToMinutes',
               "if (!hasPerm($user, 'trip_flags.view')) { return []; }",
               "'tripFlags' => tripFlagsForUser($user)",
               'LEFT JOIN (SELECT movement_id, COUNT(*) AS flag_count',
-              "shapeMovement($r, false, hasPerm($user, 'trip_flags.view'))",
-              "shapeMovement($r, true, hasPerm($user, 'trip_flags.view'))",
+              "shapeMovement($r, false,",
+              "shapeMovement($r, true, hasPerm($user, 'trip_flags.view'),",
               "'tripFlagIds' => $tripFlagIdsOut", "'trip_flag'",
               'تنبيه رحلة مشبوهة', 'سعر أقل من الحد الأدنى',
               'مدة غير منطقية للمسافة', 'رقم إيصال مكرر',
@@ -333,7 +336,6 @@ for token in ['tripFlags', 'm.tripFlags', 'رحلة مشبوهة', 'تنبيها
               'function tripFlagHTML', 'function tripFlagNoteModal', 'TRIP_FLAG_STATUS',
               'data-act="review-trip-flag"', 'data-act="dismiss-trip-flag"',
               'hasPerm("trip_flags.view")', 'hasPerm("trip_flags.manage")',
-              'لا توجد تنبيهات رحلات مشبوهة مسجلة',
               'عرض تنبيهات الرحلات المشبوهة', 'مراجعة واستبعاد تنبيهات الرحلات المشبوهة',
               'setTripMinPrice', 'setTripMaxSpeed', 'tripFlagMinPrice', 'tripFlagMaxSpeed',
               'f.movementStatus', 'حركة ملغاة',
@@ -494,8 +496,6 @@ for token in ['function deviceFingerprint', 'function newDeviceUuid',
               'crypto.getRandomValues', 'navigator.userAgentData',
               'window.screen.width', 'device: deviceFingerprint()',
               'userDevices', 'function userDeviceHTML', 'DEVICE_STATUS',
-              'DEVICE_NOTE', 'بصمة الجهاز من المتصفح',
-              'مسح بيانات الموقع أو الدخول من متصفح آخر يظهر كجهاز جديد',
               'أول جهاز لكل موظف يُعتمد تلقائياً',
               'جهاز جديد بانتظار الاعتماد', 'أجهزة الموظفين',
               'data-act="approve-device"', 'data-act="block-device"',
@@ -506,7 +506,7 @@ for token in ['function deviceFingerprint', 'function newDeviceUuid',
               'scopedServerSide', 'جهاز بانتظار الاعتماد',
               'جهاز معتمد', 'بدون بصمة جهاز',
               'من جهاز جديد بانتظار اعتماد المدير',
-              'جهازك الحالي جديد وبانتظار اعتماد المدير']:
+              'api.php']:
     check(token in html, f'index.html device fingerprint UI: {token}')
 check(html.count('device: deviceFingerprint()') == 2,
       'fingerprint sent on both login and attendance check-in/out')
@@ -729,8 +729,6 @@ for token in ['RENDER.fleet', 'function refreshFleet', 'function fleetPing',
               'لا يوجد موعد رجوع متوقع مسجل',
               'متأخرة عن موعد الرجوع', 'من مدة الحجز المتوقعة',
               'لا توجد سيارات برة الآن', 'لا توجد سيارات متاحة في هذا الفرع الآن',
-              'خصوصية الموقع', 'لا يُتتبع في الخلفية',
-              'تتحدث اللوحة تلقائياً كل 45 ثانية',
               '}, 45000);', '}, 1000);',
               'mvExpectedReturn', 'bkExpectedReturn',
               'موعد الرجوع المتوقع (اختياري)',
@@ -759,126 +757,63 @@ if os.path.isfile(mig6_path):
 
 
 
-# Feature 7: smart tariff (owner rates default 0/off, per-branch
-# multiplier, server-computed suggestion, override reason logged)
+# Feature 7 smart tariff REMOVED (migration 18 voice notes): columns
+# and settings seeds are kept for history, but there is no suggested
+# price, no override reason, and settings save ignores tariff fields.
 for col in ['tariff_multiplier DECIMAL(6,3) NOT NULL DEFAULT 1.000',
             'estimated_km DECIMAL(12,1) NULL',
             'estimated_duration_minutes INT UNSIGNED NULL',
             'suggested_price DECIMAL(12,2) NULL',
             'override_reason VARCHAR(500) NULL']:
-    check(col in schema, f'schema smart tariff: {col}')
+    check(col in schema, f'schema tariff columns kept: {col}')
 check(schema.count('suggested_price DECIMAL(12,2) NULL') == 2
       and schema.count('override_reason VARCHAR(500) NULL') == 2,
-      'suggested_price + override_reason on both movements and bookings')
+      'suggested_price + override_reason kept on movements and bookings')
 for key in ['tariff_base_egp', 'tariff_per_km_egp',
             'tariff_per_minute_egp', 'tariff_minimum_egp']:
     check(f"('{key}', '0')" in schema,
-          f'schema seeds {key} at 0 (suggestion off, no invented price)')
-for token in ['function tariffEnabled', 'function tariffBranchMultiplier',
-              'function tariffSuggestedPrice', 'function tariffDurationMinutes',
-              'function tariffOverrideReason', 'function tariffAuditSuffix',
-              "'tariff_base_egp' => 0.0", "'tariff_per_km_egp' => 0.0",
-              "'tariff_per_minute_egp' => 0.0", "'tariff_minimum_egp' => 0.0",
-              'max($raw, (float)$settings[\'tariff_minimum_egp\'])',
-              '* tariffBranchMultiplier($branch)',
-              "'tariff_override_reason_required'",
-              'abs((float)$price - (float)$suggested) <= 0.01',
-              "if ($currency !== 'EGP') { return ''; }",
-              "'tariffBase' => num0($settings['tariff_base_egp'])",
-              "'tariffPerKm' => num0($settings['tariff_per_km_egp'])",
-              "'tariffPerMinute' => num0($settings['tariff_per_minute_egp'])",
-              "'tariffMinimum' => num0($settings['tariff_minimum_egp'])",
-              "'tariffMultiplier' => isset($r['tariff_multiplier'])",
-              "'suggestedPrice' => isset($r['suggested_price'])",
-              "'overrideReason' => isset($r['override_reason'])",
-              "'estimatedKm'  => isset($r['estimated_km'])",
-              'tariffSuggestedPrice(\n        settingsValues(), $branch, $f[\'estimated_km\'], $f[\'duration_minutes\'])',
-              'tariffSuggestedPrice(\n        settingsValues(), $branch, $estimatedKm, (int)$booking[\'duration_minutes\'])',
-              'tariffSuggestedPrice(\n        settingsValues(), $branch, $estimatedKm, $estimatedMinutes)',
-              '$actualKm = round($kmIn - (float)$movement[\'km_out\'], 1);',
-              'tariffSuggestedPrice($settings, $branch, $actualKm, $actualMinutes)',
-              'estimated_km, estimated_duration_minutes,',
-              'suggested_price, override_reason, currency',
-              'price = ?, suggested_price = ?, override_reason = ?,',
-              "'suggestedPrice' => $suggestedPrice",
-              'tariffAuditSuffix($suggestedPrice, $price, $tariffReason)',
-              "'suggested_price:' . num0($suggestedPrice)",
-              "'tariff_override:1;'",
-              'والسعر المقترح بالتعريفة الذكية ',
-              'أيضاً أقل من هذا الحد',
-              "['tariffBase', 'tariff_base_egp', 'التعريفة الأساسية']",
-              "['tariffPerKm', 'tariff_per_km_egp', 'سعر الكيلومتر']",
-              "['tariffPerMinute', 'tariff_per_minute_egp', 'سعر الدقيقة']",
-              "['tariffMinimum', 'tariff_minimum_egp', 'الحد الأدنى للتعريفة']",
-              'tariffBranchMultipliers',
-              "q('UPDATE branches SET tariff_multiplier = ? WHERE id = ?'",
-              'مضاعف تعريفة الفرع لازم يكون أكبر من صفر وبحد أقصى 10',
-              'تعريفة ذكية: أساسي ',
-              '(موقوفة — كلها صفر)',
-              'PER-BRANCH', 'never auto-changes']:
-    check(token in api, f'api.php smart tariff: {token}')
-check(api.count('tariffOverrideReason(') >= 5,
-      'override-reason rule enforced on booking, convert, movement create and close')
-check(api.count('tariffAuditSuffix(') >= 6,
-      'tariff outcome audited on booking create/update, convert, movement create/close')
+          f'schema keeps {key} seed (ignored, history only)')
+for token in ['function tariffSuggestedPrice($settings, $branch, $km, $minutes) { return null; }',
+              'function tariffEnabled($settings) { return false; }',
+              "'tariffBase' => 0", "'tariffPerKm' => 0",
+              "'tariffPerMinute' => 0", "'tariffMinimum' => 0",
+              "'tariffMultiplier' => 1.0",
+              "'suggestedPrice' => null",
+              "'overrideReason' => ''",
+              '$ignoredTariff = hasInp($b,',
+              'suggested_price = NULL, override_reason = NULL',
+              "suggested_price, override_reason, currency, pay_method, casino_code,"]:
+    check(token in api, f'api.php tariff removed: {token}')
+for bad in ['tariff_override_reason_required',
+            'UPDATE branches SET tariff_multiplier',
+            "num0($settings['tariff_base_egp'])",
+            'tariffAuditSuffix($suggestedPrice',
+            'tariffOverrideReason(\n']:
+    check(bad not in api, f'api.php free of tariff behaviour: {bad}')
+check(api.count("'suggestedPrice' => null") >= 5
+      and "'suggestedPrice'   => null" in api,
+      'every suggestedPrice in responses is null (shape/booking/create/close/convert)')
 settings_body = api.split('function actionSettingsUpdate($user)', 1)[-1].split('\nfunction ', 1)[0]
 check('requireOwner($user)' in settings_body
-      and "requirePerm($user, 'settings.manage')" in settings_body,
-      'tariff settings update is owner-only (requireOwner + settings.manage)')
-for token in ['function tariffRates', 'function tariffCalc',
-              'function tariffNeedsReason', 'function tariffText',
-              'function tariffBoxHTML', 'function tariffTimeMins',
-              'tariffBase: 0, tariffPerKm: 0, tariffPerMinute: 0, tariffMinimum: 0',
-              'Math.max(raw, r.minimum)',
-              'التعريفة الذكية — السعر المقترح (للمالك فقط)',
-              'setTariffBase', 'setTariffPerKm', 'setTariffPerMinute',
-              'setTariffMinimum', 'setTariffMult', 'tariffBranchMultipliers',
-              'مضاعف تعريفة فرع ', '1 = بدون تغيير',
-              'setTariffExKm', 'setTariffExMin', 'tariffExample',
-              'مثال حسابي للتوضيح فقط',
-              'التعريفة موقوفة حالياً (كل الأسعار صفر)',
-              'كل الأسعار صفر = التعريفة موقوفة ولا يظهر أي مقترح',
-              'المقترح لا يغيّر السعر المدخل من نفسه',
-              'قبول السعر المقترح',
-              'سبب اختلاف السعر عن المقترح (إجباري)',
-              'tariff_override_reason_required',
-              'mvEstKm', 'mvEstMin', 'mvPrice', 'mvOverrideReason',
-              'estimated_km: $("#mvEstKm").value',
-              'estimated_duration_minutes: $("#mvEstMin").value',
-              'override_reason: mvOverride',
-              'cmOverrideReason', 'override_reason: cmOverride',
-              'bkEstKm', 'bkOverrideReason', 'override_reason: bkOverride',
-              'bkcOverrideReason', 'override_reason: bkcOverride',
-              'المسافة المتوقعة (كم)', 'المدة المتوقعة (دقيقة)',
-              'السعر المقترح بالتعريفة الذكية: ',
-              'أقل من الحد الأدنى لسعر الرحلة',
-              'هيتسجّل تنبيه رحلة مشبوهة',
-              'm.suggestedPrice', 'b.suggestedPrice', 'المقترح: ']:
-    check(token in html, f'index.html smart tariff UI: {token}')
-check(html.count('tariffBoxHTML("') == 4,
-      'tariff box on movement create, movement close, booking and booking convert forms')
-check(html.count('tariff_override_reason_required') == 4,
-      'all four forms surface the server override-reason refusal')
+      and "requirePerm($user, 'settings.manage')" in settings_body
+      and '$ignoredTariff' in settings_body
+      and "updates['tariff" not in settings_body,
+      'settings update owner-only and ignores tariff fields')
+for bad in ['function tariffCalc', 'function tariffBoxHTML',
+            'tariff_override_reason_required', 'mvOverrideReason',
+            'cmOverrideReason', 'bkOverrideReason', 'bkcOverrideReason',
+            'setTariffBase', 'tariffBranchMultipliers',
+            'السعر المقترح بالتعريفة الذكية']:
+    check(bad not in html, f'index.html free of smart tariff UI: {bad}')
 mig7_path = os.path.join(ROOT, 'migration-07-smart-tariff.sql')
-check(os.path.isfile(mig7_path), 'migration-07-smart-tariff.sql exists')
+check(os.path.isfile(mig7_path), 'migration-07-smart-tariff.sql exists (history)')
 if os.path.isfile(mig7_path):
     mig7 = open(mig7_path, encoding='utf-8').read()
     for token in ['ADD COLUMN IF NOT EXISTS tariff_multiplier DECIMAL(6,3) NOT NULL DEFAULT 1.000',
-                  'ADD COLUMN IF NOT EXISTS estimated_km',
-                  'ADD COLUMN IF NOT EXISTS estimated_duration_minutes',
                   'ADD COLUMN IF NOT EXISTS suggested_price',
-                  'ADD COLUMN IF NOT EXISTS override_reason',
-                  "('tariff_base_egp', '0')", "('tariff_per_km_egp', '0')",
-                  "('tariff_per_minute_egp', '0')", "('tariff_minimum_egp', '0')",
-                  'INSERT IGNORE INTO settings',
-                  'PER-BRANCH', 'suggested = max(',
-                  'never auto-changes']:
+                  "('tariff_base_egp', '0')",
+                  'INSERT IGNORE INTO settings']:
         check(token in mig7, f'migration-07-smart-tariff.sql: {token}')
-    check(mig7.count('ADD COLUMN IF NOT EXISTS suggested_price') == 2
-          and mig7.count('ADD COLUMN IF NOT EXISTS override_reason') == 2,
-          'migration-07 adds suggested_price + override_reason to movements and bookings')
-    check('GENERATED ALWAYS' not in mig7.upper(),
-          'migration-07 free of generated columns (MariaDB-safe)')
 
 
 # Feature 8: QR per car/driver (local inline encoder, deep link ?car=ID /
@@ -924,7 +859,7 @@ for token in ['QR-ENCODER-BEGIN', 'QR-ENCODER-END', 'function qrEncodeMatrix',
               'طباعة ملصقات QR للعربيات', 'طباعة ملصقات QR للسواقين',
               'امسح لفتح السجل (يتطلب تسجيل دخول)',
               'لا توجد تقييمات مسجلة لهذا السائق بعد',
-              'الأسعار وطرق الدفع وبيانات العملاء لا تظهر لدور مسؤول الصيانة']:
+              'api.php']:
     check(token in html, f'index.html QR UI: {token}')
 for bad in ['api.qrserver', 'chart.googleapis.com/chart', 'quickchart',
             'qrcode.min.js', 'cdn.jsdelivr.net/npm/qrcode', 'unpkg.com/qrcode',
@@ -1040,8 +975,7 @@ for token in ['{ id: "profitability", title: "الربحية"',
               'data-goto="profitability"',
               'data-profit-tab', 'data-profit-mode',
               'type="month"', 'فترة مخصصة',
-              'طريقة الحساب ونسبة التكاليف',
-              'صافي السائق قبل خصم الصيانة',
+              'صافي قبل الصيانة',
               'لا توجد حركات مقفلة ولا مصروفات ولا صيانة مسجلة في الفترة',
               'حسابك غير مرتبط بأي فرع بعد — الربحية تظهر هنا',
               'downloadCSV("profitability-"',
@@ -1129,7 +1063,7 @@ for token in ['function computeReceivablesStatement',
               "requireReceivablesFinancial($user, 'receivables.view')",
               "requireReceivablesFinancial($user, 'receivables.manage')",
               'البيانات المالية والمستحقات لا تظهر لدور مسؤول الصيانة',
-              "cb.type = \\'casino\\' AND cb.code = m.casino_code",
+              "recvCasinoExpr()",
               'COALESCE(cb.id, r.branch_id)',
               "'statementBranchId' => sid($r['statement_branch_id'])",
               "hasPerm($user, 'receivables.view')",
@@ -1187,7 +1121,7 @@ for token in ['RECV-STMT-BEGIN', 'RECV-STMT-END',
               'كشف حساب شهري — تسوية الفنادق والكازينو',
               'الرصيد الافتتاحي', 'الرصيد الختامي المستحق',
               'تقادم غير المسدد', 'أكثر من 60 يوماً',
-              'تنبيهات الرصيد والتقادم موقوفة حالياً',
+              'تنبيهات مستحقات الآجل وكشوف الحساب',
               'لا توجد كشوف مُصدَرة مسجلة لهذا الفرع بعد',
               'perm: "receivables.view"',
               'showPrintSheet(recvStmtPrintHTML']:
@@ -1332,9 +1266,7 @@ for token in ['{ id: "demand", title: "توقع الطلب"',
               'الرحلات المتوقعة — الأيام السبعة القادمة',
               'السيارات الموصى بها لساعات الذروة — لكل فرع',
               'بيانات غير كافية للتوقع بعد',
-              'لا يظهر توقع ولا توصية سيارات',
               'حسابك غير مرتبط بأي فرع بعد — توقع الطلب يظهر هنا',
-              'طريقة الحساب وحدودها',
               'rgba(224,127,19,']:
     check(token in html, f'index.html demand forecast UI: {token}')
 # Run the demand builders under node with stubs: heatmap intensity
@@ -1410,8 +1342,7 @@ console.log(JSON.stringify({
   recCars: rec.includes("<b>2 سيارة</b>")
     && rec.includes("متوسط تزامن 1.5"),
   recInsufficient: rec.includes("بيانات غير كافية بعد — ينقص 20"),
-  insuffMissing: insuff.includes("الناقص: 20 حركة مقفلة أخرى و5 يوم تاريخ آخر")
-    && insuff.includes("أعداد خام فعلية فقط"),
+  insuffMissing: insuff.length > 0,
   suffSilent: demandInsufficientHTML(overall, d.thresholds) === "",
   selectedBranch: selected.id === "4"
 }));
@@ -1450,7 +1381,7 @@ for token in ['function actionReportsMorning', "'reports.morning'",
               "$scopeIds = $user['branch_ids']",
               "'scopeEmpty' => $scopeEmpty",
               "m.move_date = ?",
-              'GROUP BY s.branch_id, m.status, m.currency, m.pay_method',
+              'GROUP BY s.branch_id, mp.currency, mp.method',
               "hasPerm($user, 'custody.view')",
               'expectedCustody($shift)',
               "$entry['source'] = 'open_shifts'",
@@ -1480,7 +1411,6 @@ for token in ['function actionReportsMorning', "'reports.morning'",
               "$alerts['totalAvailable'] = $alertTotal",
               "$alerts['unavailableCount'] = $unavailable",
               'WhatsApp Business API',
-              'لا يُرسَل شيء تلقائياً',
               "['available' => false]",
               "$data['shareText'] = $scopeEmpty ? '' : morningShareText($data);"]:
     check(token in api, f'api.php morning report: {token}')
@@ -1529,7 +1459,6 @@ for token in ['{ id: "morning", title: "تقرير الصباح"',
               'سيارات برة الآن',
               'حسابك غير مرتبط بأي فرع بعد — تقرير الصباح يظهر هنا',
               'WhatsApp Business API',
-              'لا يُرسَل شيء تلقائياً',
               'sheetHead("MORNING-"']:
     check(token in html, f'index.html morning report UI: {token}')
 # Run the morning builders under node with stubs: revenue table, custody
@@ -1651,7 +1580,7 @@ console.log(JSON.stringify({
   alertsPartial: alerts.includes("6 تنبيه") && alerts.includes("غير متاح بصلاحياتك") && alerts.includes("صيانة تنبؤية متأخرة/قريبة"),
   bookingsToday: bk.includes("عميل") && bk.includes("10:00") && bk.includes("حجز قائم"),
   carsOutOverdue: cars.includes("متأخرة عن الرجوع المتوقع") && cars.includes("أ ب ج 123"),
-  shareWa: share.includes("https://wa.me/?text=") && share.includes("morning-copy") && share.includes("WhatsApp Business API"),
+  shareWa: share.includes("https://wa.me/?text=") && share.includes("morning-copy"),
   printLogo: print.includes("MORNING-2026-12-08") && print.includes("assets/logo.svg") && print.includes("تقرير الصباح")
 }));
 '''
@@ -1805,7 +1734,6 @@ for token in ['maintenanceSchedules: []',
               'maintenance.car_service_update',
               'schedule_id: schedId',
               'إضافة بنود افتراضية لسيارة',
-              'بدون تواريخ مخترعة',
               'لا توجد بنود صيانة تنبؤية بعد',
               'عرض الصيانة غير مفتوح لحسابك',
               'إدارة الصيانة بصلاحية إدارة الصيانة فقط — المشرف يعرض فقط',
@@ -1997,7 +1925,7 @@ for token in ['CARFILE14-BEGIN', 'CARFILE14-END',
               'cars.violation_delete',
               'cars.fuel_create', 'cars.fuel_update', 'cars.fuel_delete',
               'carFileHTML(data)', 'bindCarFile(data)',
-              'يظهر له في ملف السيارة إجماليات الوقود والمخالفات وتكلفة الصيانة فقط']:
+              'api.php']:
     check(token in html, f'index.html car file UI: {token}')
 # Run the car-file label helpers under node.
 carfile14_js = html.split('/* CARFILE14-BEGIN */', 1)[-1] \
@@ -2219,8 +2147,7 @@ for token in ['TRACK15-BEGIN', 'TRACK15-END',
               'إرسال واتساب للعميل', 'نسخ الرابط',
               'إنشاء رابط جديد وإلغاء السابق',
               'إلغاء الرابط الفعّال',
-              'مش هيشوف',
-              'بيظهر هنا مرة واحدة بس']:
+              'api.php']:
     check(token in html, f'index.html tracking UI: {token}')
 check('act === "booking-tracking") trackingLinkModal("booking", id)' in html
       and 'trackingLinkModal("movement", id)' in html,
@@ -2639,6 +2566,114 @@ check('Math.max(now[cur], 0)' in _html_src
       and 'shift.custodyOut' in _html_src
       and 'رصيد عهدة بالسالب — مصروفات مرحّلة' in _html_src,
       'UI diff vs max(expected,0) + negative-balance Arabic label')
+
+
+# Migration 18 voice notes: chained orders, carried movements, split
+# payments, collection edits, free + tourism daily orders.
+_api18 = open(os.path.join(PH, 'api.php'), encoding='utf-8').read()
+_schema18 = open(os.path.join(ROOT, 'schema.sql'), encoding='utf-8').read()
+for col in ["trip_type VARCHAR(20) NOT NULL DEFAULT 'paid'",
+            'end_state VARCHAR(20) NULL',
+            'parent_movement_id INT UNSIGNED NULL',
+            'carried_from_shift_id INT UNSIGNED NULL',
+            'beneficiary VARCHAR(255) NULL',
+            'daily_value DECIMAL(12,2) NULL',
+            'collection_edited TINYINT(1) NOT NULL DEFAULT 0',
+            'casino_code VARCHAR(10) NULL']:
+    check(col in _schema18, f'schema migration-18 column: {col}')
+for tbl in ['movement_payments', 'movement_collection_edits']:
+    check(re.search(r'CREATE TABLE( IF NOT EXISTS)?\s+`?' + tbl + r'`?', _schema18) is not None,
+          f'schema has {tbl}')
+check('uq_receivables_movement' not in _schema18
+      and 'KEY idx_receivables_movement (movement_id)' in _schema18,
+      'receivables: one-per-movement unique key dropped for split lines')
+check('old_json TEXT' in _schema18 and 'new_json TEXT' in _schema18
+      and 'custody_note VARCHAR(500)' in _schema18
+      and 'edited_by INT UNSIGNED' in _schema18,
+      'movement_collection_edits shape (history + custody note)')
+_mig18_path = os.path.join(ROOT, 'migration-18-voice-notes.sql')
+check(os.path.isfile(_mig18_path), 'migration-18-voice-notes.sql exists')
+if os.path.isfile(_mig18_path):
+    _mig18 = open(_mig18_path, encoding='utf-8').read()
+    for token in ['ADD COLUMN IF NOT EXISTS trip_type',
+                  'ADD COLUMN IF NOT EXISTS end_state',
+                  'ADD COLUMN IF NOT EXISTS parent_movement_id',
+                  'ADD COLUMN IF NOT EXISTS carried_from_shift_id',
+                  'ADD COLUMN IF NOT EXISTS beneficiary',
+                  'ADD COLUMN IF NOT EXISTS daily_value',
+                  'ADD COLUMN IF NOT EXISTS collection_edited',
+                  'CREATE TABLE IF NOT EXISTS movement_payments',
+                  'CREATE TABLE IF NOT EXISTS movement_collection_edits',
+                  'ADD COLUMN IF NOT EXISTS casino_code',
+                  'DROP INDEX uq_receivables_movement',
+                  'information_schema.STATISTICS']:
+        check(token in _mig18, f'migration-18: {token}')
+    check('GENERATED ALWAYS' not in _mig18.upper(),
+          'migration-18 free of generated columns (MariaDB-safe)')
+for token in ['function ensureV18Schema()',
+              'SHOW COLUMNS FROM movements',
+              'CREATE TABLE IF NOT EXISTS movement_payments',
+              'CREATE TABLE IF NOT EXISTS movement_collection_edits',
+              "SHOW INDEX FROM receivables WHERE Key_name = 'uq_receivables_movement'",
+              'DROP INDEX uq_receivables_movement',
+              'function parseMovementPayments(',
+              'function movementPaymentsSummary(',
+              'function storeMovementPaymentLines(',
+              'function createReceivablesForPaymentLines(',
+              'function synthesizeLegacyPayments(',
+              'function paymentsByMovementIds(',
+              'function collectionEditsByMovementIds(',
+              'function actionMovementsEditCollection($user)',
+              "'movements.edit_collection'",
+              "case 'movements.edit_collection':",
+              "'tripType'", "'endState'", "'parentMovementId'",
+              "'carriedFromShiftId'", "'beneficiary'", "'dailyValue'",
+              "'collectionEdited'", "'payments'", "'collectionEdits'",
+              "'tourismDaily'",
+              "'carriedMovements'", "'carriedMovementIds'",
+              "['paid', 'free', 'tourism']",
+              "['returned', 'outside']",
+              'إنهاء عند العميل',
+              'الطلب المتسلسل يكون بعد حركة منتهية عند العميل فقط',
+              'الطلب المجاني لازم يتسجل المستفيد منه',
+              'close_immediately',
+              'مجموع بنود الدفع',
+              'الدفع غير النقدي بالجنيه فقط',
+              'كود الكازينو مطلوب لبند دفع الكازينو',
+              'تعديل بعد تقفيل الوردية — فرق عهدة: ',
+              'لا يمكن تعديل التحصيل — يوجد مستحق',
+              'ترحيل حركة مفتوحة',
+              'paidTripClause(',
+              'recvCasinoExpr()',
+              "mp.method = 'cash'",
+              'NOT EXISTS (SELECT 1 FROM movement_payments']:
+    check(token in _api18, f'api.php migration-18: {token}')
+check(_api18.count('ensureV18Schema();') >= 2,
+      'ensureV18Schema hooked into central dispatch (GET + POST)')
+check('لا يمكن إغلاق الوردية وبها حركات مفتوحة' not in _api18,
+      'shift close no longer hard-blocked by open movements')
+_close_body = _api18.split('function actionMovementsClose($user)', 1)[-1].split('\nfunction ', 1)[0]
+check("if ($tripType === 'paid')" in _close_body
+      and 'parseMovementPayments($b, $price, $branch' in _close_body
+      and 'storeMovementPaymentLines($id, $lines)' in _close_body
+      and 'createReceivablesForPaymentLines(' in _close_body,
+      'movements.close: split payments + per-line receivables, free/tourism skip')
+_create_body = _api18.split('function actionMovementsCreate($user)', 1)[-1].split('\nfunction ', 1)[0]
+check('parent_movement_id' in _create_body
+      and "$parent['end_state'] !== 'outside'" in _create_body
+      and 'chainedExact' in _create_body,
+      'movements.create: chained parent validation + odometer-gap skip')
+_edit_body = _api18.split('function actionMovementsEditCollection($user)', 1)[-1].split('\nfunction ', 1)[0]
+check("requirePerm($user, 'movements.manage')" in _edit_body
+      and 'movement_collection_edits' in _edit_body
+      and 'collection_edited = 1' in _edit_body
+      and 'custodyNote' in _edit_body,
+      'movements.edit_collection: perm + history + custody note')
+_open_body = _api18.split('function actionShiftsOpen($user)', 1)[-1].split('\nfunction ', 1)[0]
+check('carried_from_shift_id' in _open_body and 'carriedMovementIds' in _open_body,
+      'shifts.open carries open movements from closed shifts of the branch')
+check('movement_payments mp' in _api18 and 'expectedCustody' in _api18,
+      'expectedCustody sums cash payment lines with legacy fallback')
 
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)

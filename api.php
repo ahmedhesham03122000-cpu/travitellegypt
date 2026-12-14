@@ -75,6 +75,17 @@
  *    driver list average, a branch-scoped ratings list with comment
  *    moderation, and an owner alert for low ratings (<= 2 stars).
  *    Semantics at actionRatingsGenerate / actionRateSubmit.
+ *  - Voice-notes batch (migration 18): smart tariff REMOVED (suggested
+ *    price always null, no override reason, settings save ignores
+ *    tariff fields; columns kept). Chained orders (end_state
+ *    'outside' + parent_movement_id), shift close carries open
+ *    movements to the next open shift of the branch, split payments
+ *    (movement_payments lines; movements.pay_method/currency are the
+ *    majority/single-currency summary), collection edits with history
+ *    (movement_collection_edits), free orders (beneficiary required)
+ *    and tourism daily orders (daily_value, price 0). ensureV18Schema()
+ *    adds the columns/tables at runtime (once per request, central
+ *    dispatch) so deploy-before-migration is safe.
  */
 
 date_default_timezone_set('Africa/Cairo');
@@ -668,61 +679,22 @@ function settingsValues()
     return $vals;
 }
 
-/* ------------------------------------------------------------------ smart tariff */
+/* ------------------------------------------------------------------ smart tariff (REMOVED) */
 
-/** Smart tariff (Feature 7): owner-set suggested price, never invented.
- *  Rates live in settings (tariff_base_egp, tariff_per_km_egp,
- *  tariff_per_minute_egp, tariff_minimum_egp) and all default to 0 =
- *  suggestion honestly off until the owner sets real rates. Multiplier
- *  choice: PER-BRANCH (branches.tariff_multiplier, default 1.000 =
- *  neutral) rather than per car model — branches are the pricing unit
- *  here and cars carry only a free-text model, so a model table would
- *  be fragile. Formula (server-authoritative; the client preview in
- *  index.html mirrors it exactly and never auto-changes an entered
- *  price):
- *    suggested = max( (base + perKm*km + perMinute*minutes)
- *                     * branchMultiplier, minimumFare )
- *  rounded to 2 decimals. km/minutes are the estimate at movement
- *  create / booking, and the actual km_in-km_out + out->in duration at
- *  movement close. If a rate is set but its input is unknown (no
- *  estimated km, or a non-positive close duration e.g. past midnight)
- *  the suggestion is null — not guessed. An entered EGP price that
- *  differs from the suggestion by more than 0.01 requires a recorded
- *  override_reason; non-EGP prices are exempt (no exchange rate). */
-function tariffEnabled($settings)
-{
-    return (float)$settings['tariff_base_egp'] > 0
-        || (float)$settings['tariff_per_km_egp'] > 0
-        || (float)$settings['tariff_per_minute_egp'] > 0
-        || (float)$settings['tariff_minimum_egp'] > 0;
-}
+/** Smart tariff removed by owner decision (voice-notes batch): there is
+ *  no suggested price any more and no override-reason requirement
+ *  anywhere (movement create/close, booking, booking convert). The
+ *  tariff_* settings columns and branches.tariff_multiplier are kept
+ *  in the schema for history but are ignored: settings save drops
+ *  tariff fields, bootstrap reports them as 0 / 1.0, and every
+ *  suggestedPrice in responses is null. These stubs keep the old call
+ *  sites harmless without resurrecting the behaviour. */
+function tariffEnabled($settings) { return false; }
 
-function tariffBranchMultiplier($branch)
-{
-    if (is_array($branch) && isset($branch['tariff_multiplier'])
-        && is_numeric($branch['tariff_multiplier'])
-        && (float)$branch['tariff_multiplier'] > 0) {
-        return (float)$branch['tariff_multiplier'];
-    }
-    return 1.0;
-}
+function tariffBranchMultiplier($branch) { return 1.0; }
 
-function tariffSuggestedPrice($settings, $branch, $km, $minutes)
-{
-    if (!tariffEnabled($settings)) { return null; }
-    $perKm = (float)$settings['tariff_per_km_egp'];
-    $perMinute = (float)$settings['tariff_per_minute_egp'];
-    if ($perKm > 0 && ($km === null || (float)$km < 0)) { return null; }
-    if ($perMinute > 0 && ($minutes === null || (float)$minutes < 0)) { return null; }
-    $raw = ((float)$settings['tariff_base_egp']
-        + $perKm * ($km === null ? 0 : (float)$km)
-        + $perMinute * ($minutes === null ? 0 : (float)$minutes))
-        * tariffBranchMultiplier($branch);
-    return round(max($raw, (float)$settings['tariff_minimum_egp']), 2);
-}
+function tariffSuggestedPrice($settings, $branch, $km, $minutes) { return null; }
 
-/** Whole minutes out->in, or null when unparsable / not positive
- *  (past-midnight trips: duration unknown, never guessed). */
 function tariffDurationMinutes($outTime, $inTime)
 {
     $outMin = timeToMinutes($outTime);
@@ -732,41 +704,433 @@ function tariffDurationMinutes($outTime, $inTime)
     return $duration > 0 ? $duration : null;
 }
 
-/** Validate an entered price against the suggestion. Returns the
- *  override reason to store ('' = accepted / not applicable). A price
- *  of 0/null means "not entered yet" (movement create, booking) and
- *  needs no reason. $fallback is a previously recorded reason that
- *  still applies (booking -> convert, unchanged price at close). */
+/** No override reason is ever required any more. */
 function tariffOverrideReason($b, $suggested, $price, $currency = 'EGP', $fallback = '')
 {
-    if ($suggested === null || $price === null || (float)$price <= 0) { return ''; }
-    if ($currency !== 'EGP') { return ''; }
-    if (abs((float)$price - (float)$suggested) <= 0.01) { return ''; }
-    $reason = vStr($b, ['override_reason', 'overrideReason', 'tariff_override_reason'],
-                   'سبب اختلاف السعر عن المقترح', false, 500, '');
-    if ($reason === '') { $reason = trim((string)$fallback); }
-    if ($reason === '') {
-        fail(409, 'tariff_override_reason_required',
-             'السعر المدخل ' . num0($price) . ' ج.م يختلف عن السعر المقترح بالتعريفة الذكية '
-                 . num0($suggested) . ' ج.م — اكتب سبب الاختلاف للمتابعة (هيتسجّل على الحركة وفي سجل التدقيق)، '
-                 . 'أو عدّل السعر ليطابق المقترح',
-             ['suggestedPrice' => num0($suggested)]);
-    }
-    return $reason;
+    return '';
 }
 
-/** Audit suffix describing the suggestion outcome ('' when off). */
-function tariffAuditSuffix($suggested, $price, $overrideReason)
+function tariffAuditSuffix($suggested, $price, $overrideReason) { return ''; }
+
+/* ------------------------------------------------------------------ migration 18 (voice notes) */
+
+/** Runtime ensure-schema for migration 18, called once per request
+ *  from the central dispatch (authenticated actions only, before any
+ *  transaction starts — DDL would implicitly commit). Every statement
+ *  is idempotent and individually guarded: a failure is logged and
+ *  the request continues (migration-18-voice-notes.sql is the manual
+ *  path). Adds the chained-order / free / tourism columns, the split
+ *  payment + collection-edit tables, receivables.casino_code (per-line
+ *  casino attribution) and drops the one-receivable-per-movement
+ *  unique key (split payments create one receivable per line). */
+function ensureV18Schema()
 {
-    if ($suggested === null) { return ''; }
-    $text = ' — السعر المقترح بالتعريفة الذكية ' . num0($suggested) . ' ج.م';
-    if ($overrideReason !== '' && $overrideReason !== null) {
-        $text .= ' — سعر مختلف عن المقترح، السبب: ' . $overrideReason;
-    } elseif ($price !== null && (float)$price > 0
-              && abs((float)$price - (float)$suggested) <= 0.01) {
-        $text .= ' — تم قبول السعر المقترح';
+    static $done = false;
+    if ($done) { return; }
+    $done = true;
+    $columns = [
+        'trip_type' => "VARCHAR(20) NOT NULL DEFAULT 'paid'",
+        'end_state' => 'VARCHAR(20) NULL DEFAULT NULL',
+        'parent_movement_id' => 'INT UNSIGNED NULL DEFAULT NULL',
+        'carried_from_shift_id' => 'INT UNSIGNED NULL DEFAULT NULL',
+        'beneficiary' => 'VARCHAR(255) NULL DEFAULT NULL',
+        'daily_value' => 'DECIMAL(12,2) NULL DEFAULT NULL',
+        'collection_edited' => 'TINYINT(1) NOT NULL DEFAULT 0',
+    ];
+    try {
+        $existing = [];
+        foreach (qAll('SHOW COLUMNS FROM movements') as $r) {
+            $existing[(string)$r['Field']] = true;
+        }
+        foreach ($columns as $name => $definition) {
+            if (!isset($existing[$name])) {
+                try {
+                    q('ALTER TABLE movements ADD COLUMN ' . $name . ' ' . $definition);
+                } catch (Throwable $e) {
+                    error_log('travitell ensureV18 movements.' . $name . ': ' . $e->getMessage());
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('travitell ensureV18 movements columns: ' . $e->getMessage());
     }
-    return $text;
+    $statements = [
+        "CREATE TABLE IF NOT EXISTS movement_payments (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            movement_id INT UNSIGNED NOT NULL,
+            method VARCHAR(20) NOT NULL,
+            currency VARCHAR(3) NOT NULL DEFAULT 'EGP',
+            amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+            casino_code VARCHAR(10) NULL DEFAULT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_movement_payments_movement (movement_id),
+            CONSTRAINT fk_movement_payments_movement
+                FOREIGN KEY (movement_id) REFERENCES movements (id)
+                ON UPDATE CASCADE ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS movement_collection_edits (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            movement_id INT UNSIGNED NOT NULL,
+            edited_by INT UNSIGNED NULL DEFAULT NULL,
+            reason VARCHAR(500) NOT NULL,
+            old_json TEXT NULL,
+            new_json TEXT NULL,
+            custody_note VARCHAR(500) NULL DEFAULT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_movement_collection_edits_movement (movement_id),
+            CONSTRAINT fk_movement_collection_edits_movement
+                FOREIGN KEY (movement_id) REFERENCES movements (id)
+                ON UPDATE CASCADE ON DELETE CASCADE,
+            CONSTRAINT fk_movement_collection_edits_user
+                FOREIGN KEY (edited_by) REFERENCES users (id)
+                ON UPDATE CASCADE ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        'ALTER TABLE receivables ADD COLUMN IF NOT EXISTS casino_code VARCHAR(10) NULL DEFAULT NULL',
+        'ALTER TABLE receivables ADD INDEX IF NOT EXISTS idx_receivables_movement (movement_id)',
+    ];
+    foreach ($statements as $sql) {
+        try { q($sql); } catch (Throwable $e) {
+            error_log('travitell ensureV18: ' . $e->getMessage());
+        }
+    }
+    try {
+        $unique = qOne("SHOW INDEX FROM receivables WHERE Key_name = 'uq_receivables_movement'");
+        if ($unique !== null) {
+            q('ALTER TABLE receivables DROP INDEX uq_receivables_movement');
+        }
+    } catch (Throwable $e) {
+        error_log('travitell ensureV18 drop uq_receivables_movement: ' . $e->getMessage());
+    }
+}
+
+function v18TableExists($table)
+{
+    static $cache = [];
+    if (!isset($cache[$table])) {
+        try {
+            // SHOW ... LIKE cannot take a placeholder in native
+            // prepares; $table is an internal literal, validated here.
+            if (!preg_match('/^[a-z_]+$/', $table)) { throw new Exception('bad table'); }
+            $cache[$table] = qOne("SHOW TABLES LIKE '" . $table . "'") !== null;
+        } catch (Throwable $e) {
+            $cache[$table] = false;
+        }
+    }
+    return $cache[$table];
+}
+
+function movementColumnExists($column)
+{
+    static $cache = [];
+    if (!isset($cache[$column])) {
+        try {
+            if (!preg_match('/^[a-z_]+$/', $column)) { throw new Exception('bad column'); }
+            $cache[$column] = qOne("SHOW COLUMNS FROM movements LIKE '"
+                                   . $column . "'") !== null;
+        } catch (Throwable $e) {
+            $cache[$column] = false;
+        }
+    }
+    return $cache[$column];
+}
+
+/** SQL fragment excluding free/tourism orders from revenue
+ *  aggregations (empty before migration 18 columns exist). */
+function paidTripClause($alias)
+{
+    return movementColumnExists('trip_type')
+        ? ' AND (' . $alias . ".trip_type IS NULL OR " . $alias . ".trip_type = 'paid')"
+        : '';
+}
+
+function receivablesCasinoColumnExists()
+{
+    static $exists = null;
+    if ($exists === null) {
+        try {
+            $exists = qOne("SHOW COLUMNS FROM receivables LIKE 'casino_code'") !== null;
+        } catch (Throwable $e) {
+            $exists = false;
+        }
+    }
+    return $exists;
+}
+
+/** Casino code expression for receivable attribution joins: the
+ *  per-line code recorded on the receivable wins over the movement
+ *  summary code (split payments may carry several casino lines). */
+function recvCasinoExpr()
+{
+    return receivablesCasinoColumnExists()
+        ? 'COALESCE(r.casino_code, m.casino_code)' : 'm.casino_code';
+}
+
+function movementTripType($r)
+{
+    $type = isset($r['trip_type']) ? sstr($r['trip_type']) : '';
+    return in_array($type, ['paid', 'free', 'tourism'], true) ? $type : 'paid';
+}
+
+function casinoCodesAllowed()
+{
+    $allowed = ['RHC', 'LCC', 'RCC', 'KQC'];
+    foreach (qAll("SELECT code FROM branches WHERE type = 'casino' AND code IS NOT NULL AND code <> ''") as $r) {
+        $allowed[] = strtoupper((string)$r['code']);
+    }
+    return $allowed;
+}
+
+/** Validate + normalise split payment lines for a paid movement.
+ *  $b may carry payments: [{method, currency, amount, casino_code}];
+ *  absent payments fall back to the single legacy pay/currency/casino
+ *  triple. Rules: line amounts > 0 and sum to $price (±0.01); only
+ *  cash may be USD/EUR (non-cash is EGP only); casino lines need a
+ *  valid casino code; a room-rule branch forces one single room EGP
+ *  line for the whole price whatever was sent. */
+function parseMovementPayments($b, $price, $branch, $fallbackPay, $fallbackCurrency, $fallbackCasino)
+{
+    $price = round((float)$price, 2);
+    if (isset($branch['pay_rule']) && $branch['pay_rule'] === 'room') {
+        return [['method' => 'room', 'currency' => 'EGP',
+                 'amount' => $price, 'casino_code' => null]];
+    }
+    $raw = inp($b, ['payments', 'paymentLines', 'payment_lines'], null);
+    if ($raw === null) {
+        $pay = sstr($fallbackPay) !== '' ? sstr($fallbackPay) : 'cash';
+        $currency = sstr($fallbackCurrency) !== '' ? sstr($fallbackCurrency) : 'EGP';
+        if ($pay !== 'cash') { $currency = 'EGP'; }
+        $casino = $fallbackCasino === null || $fallbackCasino === ''
+            ? null : strtoupper((string)$fallbackCasino);
+        if ($pay === 'casino') {
+            if ($casino === null) { failValidation('كود الكازينو مطلوب للدفع عبر الكازينو'); }
+            if (!in_array($casino, casinoCodesAllowed(), true)) {
+                failValidation('كود الكازينو غير صالح');
+            }
+        } else {
+            $casino = null;
+        }
+        return [['method' => $pay, 'currency' => $currency,
+                 'amount' => $price, 'casino_code' => $casino]];
+    }
+    if (!is_array($raw) || empty($raw)) {
+        failValidation('بنود الدفع غير صالحة — أرسل بند دفع واحداً على الأقل أو احذف الحقل');
+    }
+    $lines = [];
+    $sum = 0.0;
+    foreach ($raw as $item) {
+        if (!is_array($item)) { failValidation('بند دفع غير صالح'); }
+        $method = vEnum($item, ['method', 'pay_method', 'pay'], 'طريقة الدفع',
+                        ['cash', 'visa', 'hotel', 'casino', 'room'], true);
+        $amount = vNum($item, ['amount', 'value'], 'مبلغ بند الدفع', true, 0, 100000000);
+        if ($amount <= 0) { failValidation('مبلغ كل بند دفع يجب أن يكون أكبر من صفر'); }
+        $currency = vEnum($item, ['currency'], 'عملة بند الدفع',
+                          ['EGP', 'USD', 'EUR'], false, 'EGP');
+        if ($method !== 'cash' && $currency !== 'EGP') {
+            failValidation('الدفع غير النقدي بالجنيه فقط — العملات الأجنبية كاش فقط');
+        }
+        $casino = vStr($item, ['casino_code', 'casinoCode', 'casino'],
+                       'كود الكازينو', false, 20, '');
+        $casino = $casino === '' ? null : strtoupper($casino);
+        if ($method === 'casino') {
+            if ($casino === null) { failValidation('كود الكازينو مطلوب لبند دفع الكازينو'); }
+            if (!in_array($casino, casinoCodesAllowed(), true)) {
+                failValidation('كود الكازينو غير صالح: ' . $casino);
+            }
+        } else {
+            $casino = null;
+        }
+        $lines[] = ['method' => $method, 'currency' => $currency,
+                    'amount' => round($amount, 2), 'casino_code' => $casino];
+        $sum += $amount;
+    }
+    if (abs(round($sum, 2) - $price) > 0.01) {
+        failValidation('مجموع بنود الدفع (' . num0(round($sum, 2))
+            . ') لا يساوي سعر الحركة (' . num0($price) . ')');
+    }
+    return $lines;
+}
+
+/** Summary columns for movements from payment lines: pay_method is
+ *  the majority method by amount (the ENUM cannot hold "mixed"),
+ *  currency is the single line currency or EGP when mixed, casino_code
+ *  the first casino line. Commission: casino portion at the casino
+ *  rate, the rest at the normal rate; commission_rate stores the
+ *  weighted effective rate so price * rate = commission_amount. */
+function movementPaymentsSummary($lines, $price, $settings)
+{
+    $byMethod = [];
+    $currencies = [];
+    $casinoCode = null;
+    $casinoAmount = 0.0;
+    foreach ($lines as $line) {
+        $byMethod[$line['method']] = (isset($byMethod[$line['method']])
+            ? $byMethod[$line['method']] : 0.0) + (float)$line['amount'];
+        $currencies[$line['currency']] = true;
+        if ($line['method'] === 'casino') {
+            $casinoAmount += (float)$line['amount'];
+            if ($casinoCode === null) { $casinoCode = $line['casino_code']; }
+        }
+    }
+    $pay = 'cash';
+    $best = -1.0;
+    foreach ($lines as $line) {
+        if ($byMethod[$line['method']] > $best) {
+            $best = $byMethod[$line['method']];
+            $pay = $line['method'];
+        }
+    }
+    $currency = count($currencies) === 1 ? array_keys($currencies)[0] : 'EGP';
+    $price = round((float)$price, 2);
+    $normalAmount = round($price - $casinoAmount, 2);
+    $commission = round($normalAmount * (float)$settings['commission_normal'] / 100
+        + $casinoAmount * (float)$settings['commission_casino'] / 100, 2);
+    $rate = $price > 0 ? round($commission / $price * 100, 2) : 0.0;
+    return ['pay' => $pay, 'currency' => $currency, 'casino' => $casinoCode,
+            'rate' => $rate, 'commission' => $commission,
+            'casinoAmount' => round($casinoAmount, 2)];
+}
+
+function shapePaymentLine($line)
+{
+    return [
+        'id'         => isset($line['id']) && $line['id'] !== null ? sid($line['id']) : null,
+        'method'     => sstr($line['method']),
+        'currency'   => sstr($line['currency']) !== '' ? sstr($line['currency']) : 'EGP',
+        'amount'     => num0($line['amount']),
+        'casinoCode' => isset($line['casino_code']) && $line['casino_code'] !== null
+            ? sstr($line['casino_code']) : null,
+    ];
+}
+
+/** Legacy fallback: a closed paid movement with no payment lines is
+ *  one line from its pay_method/price/currency/casino_code. */
+function synthesizeLegacyPayments($r)
+{
+    if (sstr($r['status']) !== 'closed' || movementTripType($r) !== 'paid') {
+        return [];
+    }
+    $pay = sstr($r['pay_method']);
+    $price = isset($r['price']) && $r['price'] !== null ? (float)$r['price'] : 0.0;
+    if ($pay === '' || $price <= 0) { return []; }
+    return [shapePaymentLine([
+        'id' => null, 'method' => $pay,
+        'currency' => sstr($r['currency']) !== '' ? sstr($r['currency']) : 'EGP',
+        'amount' => $price,
+        'casino_code' => isset($r['casino_code']) ? $r['casino_code'] : null,
+    ])];
+}
+
+/** Bulk payment lines keyed by movement id (shaped). Empty map when
+ *  the table is unavailable — callers fall back to legacy synthesis. */
+function paymentsByMovementIds($ids)
+{
+    $map = [];
+    if (empty($ids) || !v18TableExists('movement_payments')) { return $map; }
+    try {
+        foreach (qAll('SELECT * FROM movement_payments WHERE movement_id IN ('
+                      . inPlaceholders($ids) . ') ORDER BY id', $ids) as $r) {
+            $map[(int)$r['movement_id']][] = shapePaymentLine($r);
+        }
+    } catch (Throwable $e) {
+        error_log('travitell paymentsByMovementIds: ' . $e->getMessage());
+        return [];
+    }
+    return $map;
+}
+
+/** Bulk collection-edit history keyed by movement id (shaped, with
+ *  decoded old/new snapshots). Visibility is decided by the caller. */
+function collectionEditsByMovementIds($ids)
+{
+    $map = [];
+    if (empty($ids) || !v18TableExists('movement_collection_edits')) { return $map; }
+    try {
+        foreach (qAll('SELECT e.*, u.name AS edited_by_name
+                       FROM movement_collection_edits e
+                       LEFT JOIN users u ON u.id = e.edited_by
+                       WHERE e.movement_id IN (' . inPlaceholders($ids) . ')
+                       ORDER BY e.id', $ids) as $r) {
+            $old = isset($r['old_json']) && $r['old_json'] !== null
+                ? json_decode((string)$r['old_json'], true) : null;
+            $new = isset($r['new_json']) && $r['new_json'] !== null
+                ? json_decode((string)$r['new_json'], true) : null;
+            $map[(int)$r['movement_id']][] = [
+                'id'           => sid($r['id']),
+                'editedBy'     => isset($r['edited_by']) ? sid($r['edited_by']) : null,
+                'editedByName' => sstr(isset($r['edited_by_name']) ? $r['edited_by_name'] : ''),
+                'reason'       => sstr($r['reason']),
+                'old'          => is_array($old) ? $old : null,
+                'new'          => is_array($new) ? $new : null,
+                'custodyNote'  => isset($r['custody_note']) && $r['custody_note'] !== null
+                    ? sstr($r['custody_note']) : null,
+                'createdAt'    => isset($r['created_at']) ? (string)$r['created_at'] : null,
+            ];
+        }
+    } catch (Throwable $e) {
+        error_log('travitell collectionEditsByMovementIds: ' . $e->getMessage());
+        return [];
+    }
+    return $map;
+}
+
+/** Replace a movement's payment lines. Caller holds the transaction. */
+function storeMovementPaymentLines($movementId, $lines)
+{
+    q('DELETE FROM movement_payments WHERE movement_id = ?', [(int)$movementId]);
+    foreach ($lines as $line) {
+        q('INSERT INTO movement_payments (movement_id, method, currency, amount, casino_code)
+           VALUES (?, ?, ?, ?, ?)',
+          [(int)$movementId, $line['method'], $line['currency'],
+           round((float)$line['amount'], 2), $line['casino_code']]);
+    }
+}
+
+/** One receivable per hotel/casino/room payment line, at the line
+ *  amount. Caller holds the transaction. Returns receivable ids. */
+function createReceivablesForPaymentLines($movementId, $branch, $branchId, $lines, $receipt, $to, $moveDate)
+{
+    $ids = [];
+    $hasCasinoCol = receivablesCasinoColumnExists();
+    foreach ($lines as $line) {
+        if (!in_array($line['method'], ['hotel', 'casino', 'room'], true)) { continue; }
+        if ($line['method'] === 'casino') { $party = 'كازينو ' . $line['casino_code']; }
+        elseif ($line['method'] === 'room') { $party = (string)$branch['name']; }
+        else { $party = 'آجل فندق — ' . $branch['name']; }
+        $party = mb_substr($party, 0, 150);
+        $label = mb_substr('حركة ' . ($receipt !== '' ? $receipt : '#' . (int)$movementId)
+            . ' — ' . $to, 0, 255);
+        if ($hasCasinoCol) {
+            q("INSERT INTO receivables (movement_id, branch_id, party, party_type, amount, receivable_date, label, status, casino_code)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)",
+              [(int)$movementId, (int)$branchId, $party, $line['method'],
+               round((float)$line['amount'], 2), $moveDate, $label,
+               $line['method'] === 'casino' ? $line['casino_code'] : null]);
+        } else {
+            q("INSERT INTO receivables (movement_id, branch_id, party, party_type, amount, receivable_date, label, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'open')",
+              [(int)$movementId, (int)$branchId, $party, $line['method'],
+               round((float)$line['amount'], 2), $moveDate, $label]);
+        }
+        $ids[] = (int)db()->lastInsertId();
+    }
+    return $ids;
+}
+
+/** Cash totals per currency from shaped or raw payment lines. */
+function cashByCurrencyFromLines($lines)
+{
+    $cash = ['EGP' => 0.0, 'USD' => 0.0, 'EUR' => 0.0];
+    foreach ($lines as $line) {
+        $method = isset($line['method']) ? $line['method'] : '';
+        $currency = isset($line['currency']) ? $line['currency'] : 'EGP';
+        if ($method === 'cash' && isset($cash[$currency])) {
+            $cash[$currency] += (float)$line['amount'];
+        }
+    }
+    foreach ($cash as $k => $v) { $cash[$k] = round($v, 2); }
+    return $cash;
 }
 
 function getBranch($id)
@@ -809,7 +1173,8 @@ function inPlaceholders($ids)
 
 /* ------------------------------------------------------------------ row shaping */
 
-function shapeMovement($r, $withBranch = false, $includeTripFlags = false)
+function shapeMovement($r, $withBranch = false, $includeTripFlags = false,
+                       $user = null, $paymentsMap = null, $editsMap = null)
 {
     $outTs = null;
     if (!empty($r['out_at'])) {
@@ -845,8 +1210,9 @@ function shapeMovement($r, $withBranch = false, $includeTripFlags = false)
         'estimatedDurationMinutes' => isset($r['estimated_duration_minutes'])
             && $r['estimated_duration_minutes'] !== null
             ? (int)$r['estimated_duration_minutes'] : null,
-        'suggestedPrice' => isset($r['suggested_price']) ? num($r['suggested_price']) : null,
-        'overrideReason' => isset($r['override_reason']) ? sstr($r['override_reason']) : '',
+        // Smart tariff removed: never surface a stored legacy suggestion.
+        'suggestedPrice' => null,
+        'overrideReason' => '',
         'currency'     => sstr($r['currency']) !== '' ? sstr($r['currency']) : 'EGP',
         'pay'          => sstr($r['pay_method']),
         'casino'       => sstr($r['casino_code']),
@@ -855,7 +1221,46 @@ function shapeMovement($r, $withBranch = false, $includeTripFlags = false)
         'notes'        => sstr($r['notes']),
         'status'       => sstr($r['status']),
         'cancelReason' => sstr($r['cancel_reason']),
+        'tripType'     => movementTripType($r),
+        'endState'     => isset($r['end_state']) && $r['end_state'] !== null
+            ? sstr($r['end_state']) : null,
+        'parentMovementId' => isset($r['parent_movement_id'])
+            ? sid($r['parent_movement_id']) : null,
+        'carriedFromShiftId' => isset($r['carried_from_shift_id'])
+            ? sid($r['carried_from_shift_id']) : null,
+        'beneficiary'  => isset($r['beneficiary']) && $r['beneficiary'] !== null
+            ? sstr($r['beneficiary']) : null,
+        'dailyValue'   => isset($r['daily_value']) ? num($r['daily_value']) : null,
+        'collectionEdited' => isset($r['collection_edited'])
+            && (int)$r['collection_edited'] === 1,
+        'commissionRate' => isset($r['commission_rate']) ? num($r['commission_rate']) : null,
+        'commissionAmount' => isset($r['commission_amount']) ? num($r['commission_amount']) : null,
     ];
+    // Split payment lines (bulk map when the caller preloaded them;
+    // legacy closed movements synthesize one line from pay/price).
+    if ($paymentsMap !== null) {
+        $m['payments'] = isset($paymentsMap[(int)$r['id']])
+            ? $paymentsMap[(int)$r['id']] : synthesizeLegacyPayments($r);
+    } else {
+        $single = paymentsByMovementIds([(int)$r['id']]);
+        $m['payments'] = isset($single[(int)$r['id']])
+            ? $single[(int)$r['id']] : synthesizeLegacyPayments($r);
+    }
+    // Collection-edit history: owner, or the supervisor of the
+    // movement's shift (shift_supervisor_id joined by the caller).
+    $canSeeEdits = $user !== null && (isOwner($user)
+        || (isset($r['shift_supervisor_id'])
+            && (int)$r['shift_supervisor_id'] === (int)$user['id']));
+    if (!$canSeeEdits) {
+        $m['collectionEdits'] = [];
+    } elseif ($editsMap !== null) {
+        $m['collectionEdits'] = isset($editsMap[(int)$r['id']])
+            ? $editsMap[(int)$r['id']] : [];
+    } else {
+        $singleEdits = collectionEditsByMovementIds([(int)$r['id']]);
+        $m['collectionEdits'] = isset($singleEdits[(int)$r['id']])
+            ? $singleEdits[(int)$r['id']] : [];
+    }
     $m['kmGap'] = null;
     if (isset($r['gap_diff_km']) && $r['gap_diff_km'] !== null) {
         $m['kmGap'] = [
@@ -1204,8 +1609,8 @@ function actionBootstrap($user)
             'supervisor' => '—',
             'target'     => num0($r['daily_target']),
             'payRule'    => sstr($r['pay_rule']) !== '' ? sstr($r['pay_rule']) : 'all',
-            'tariffMultiplier' => isset($r['tariff_multiplier'])
-                ? (float)$r['tariff_multiplier'] : 1.0,
+            // Smart tariff removed: always neutral.
+            'tariffMultiplier' => 1.0,
             'receivablesAlertThreshold' => isset($r['receivables_alert_threshold_egp'])
                 ? num0($r['receivables_alert_threshold_egp']) : 0,
             'latitude'   => isset($r['latitude']) && $r['latitude'] !== null ? (float)$r['latitude'] : null,
@@ -1366,7 +1771,8 @@ function actionBootstrap($user)
     }
 
     /* shifts + movements + expenses + commission adjustments (financial) */
-    $shifts = []; $movements = []; $expenses = new stdClass(); $commAdj = new stdClass();
+    $shifts = []; $movements = []; $tourismDaily = [];
+    $expenses = new stdClass(); $commAdj = new stdClass();
     if (!$maint) {
         if ($owner) {
             $shiftRows = qAll('SELECT s.*, sup.name AS supervisor_name, rec.name AS receiver_name,
@@ -1457,7 +1863,9 @@ function actionBootstrap($user)
 
         if (!empty($visibleShiftIds)) {
             $ph = inPlaceholders($visibleShiftIds);
-            foreach (qAll("SELECT m.*, oa.id AS gap_alert_id, oa.expected_km AS gap_expected_km,
+            $movementRows = qAll("SELECT m.*, sh.branch_id AS shift_branch_id,
+                                  sh.supervisor_id AS shift_supervisor_id,
+                                  oa.id AS gap_alert_id, oa.expected_km AS gap_expected_km,
                                   oa.actual_km AS gap_actual_km, oa.diff_km AS gap_diff_km,
                                   oa.reason AS gap_reason, oa.status AS gap_status,
                                   tf.flag_count AS trip_flag_count,
@@ -1493,8 +1901,43 @@ function actionBootstrap($user)
                                  AND rl2.used_at IS NULL
                                  AND rl2.expires_at > NOW())
                            LEFT JOIN trip_ratings tr ON tr.movement_id = m.id
-                           WHERE m.shift_id IN (" . $ph . ") ORDER BY m.id", $visibleShiftIds) as $r) {
-                $movements[] = shapeMovement($r, false, hasPerm($user, 'trip_flags.view'));
+                           JOIN shifts sh ON sh.id = m.shift_id
+                           WHERE m.shift_id IN (" . $ph . ") ORDER BY m.id", $visibleShiftIds);
+            $movementIds = [];
+            foreach ($movementRows as $r) { $movementIds[] = (int)$r['id']; }
+            $paymentsMap = paymentsByMovementIds($movementIds);
+            $editsMap = collectionEditsByMovementIds($movementIds);
+            $carPlateById = [];
+            foreach ($cars as $c) { $carPlateById[(int)$c['id']] = $c['plate']; }
+            $driverNameById = [];
+            foreach ($drivers as $d) { $driverNameById[(int)$d['id']] = $d['name']; }
+            foreach ($movementRows as $r) {
+                $movements[] = shapeMovement($r, false,
+                    hasPerm($user, 'trip_flags.view'), $user, $paymentsMap, $editsMap);
+                if (movementTripType($r) === 'tourism'
+                    && sstr($r['status']) !== 'cancelled') {
+                    $tourismDaily[] = [
+                        'id'          => sid($r['id']),
+                        'movementId'  => sid($r['id']),
+                        'shiftId'     => sid($r['shift_id']),
+                        'carId'       => sid($r['car_id']),
+                        'plate'       => isset($carPlateById[(int)$r['car_id']])
+                            ? $carPlateById[(int)$r['car_id']] : '',
+                        'driverId'    => sid($r['driver_id']),
+                        'driverName'  => isset($driverNameById[(int)$r['driver_id']])
+                            ? $driverNameById[(int)$r['driver_id']] : '',
+                        'branchId'    => sid($r['shift_branch_id']),
+                        'branchName'  => isset($allBranchName[(int)$r['shift_branch_id']])
+                            ? $allBranchName[(int)$r['shift_branch_id']] : '',
+                        'date'        => dstr($r['move_date']),
+                        'dailyValue'  => isset($r['daily_value'])
+                            ? num($r['daily_value']) : null,
+                        'notes'       => sstr($r['notes']),
+                        'status'      => sstr($r['status']),
+                        'beneficiary' => isset($r['beneficiary'])
+                            && $r['beneficiary'] !== null ? sstr($r['beneficiary']) : null,
+                    ];
+                }
             }
             $exp = [];
             foreach (qAll('SELECT * FROM shift_expenses WHERE shift_id IN (' . $ph . ')', $visibleShiftIds) as $r) {
@@ -1530,14 +1973,15 @@ function actionBootstrap($user)
        branch or its statement branch is linked to his account. */
     $receivables = []; $recvPayments = [];
     if (!$maint && hasPerm($user, 'receivables.view')) {
-        $recvSelect = 'SELECT r.*, m.casino_code AS casino_code,
+        $recvCasino = recvCasinoExpr();
+        $recvSelect = 'SELECT r.*, ' . $recvCasino . ' AS casino_code,
                               COALESCE(cb.id, r.branch_id) AS statement_branch_id
                        FROM receivables r
                        JOIN movements m ON m.id = r.movement_id
                        LEFT JOIN branches cb
                               ON r.party_type = \'casino\'
                              AND cb.type = \'casino\'
-                             AND cb.code = m.casino_code';
+                             AND cb.code = ' . $recvCasino;
         if ($owner) {
             $recvRows = qAll($recvSelect . ' ORDER BY r.id');
         } elseif (!empty($myBranches)) {
@@ -1676,10 +2120,11 @@ function actionBootstrap($user)
             'shiftClosePhotosRequired' => $settings['shift_close_photos_required'] === '1',
             'tripFlagMinPrice' => num0($settings['trip_flag_min_price_egp']),
             'tripFlagMaxSpeed' => num0($settings['trip_flag_max_speed_kmh']),
-            'tariffBase' => num0($settings['tariff_base_egp']),
-            'tariffPerKm' => num0($settings['tariff_per_km_egp']),
-            'tariffPerMinute' => num0($settings['tariff_per_minute_egp']),
-            'tariffMinimum' => num0($settings['tariff_minimum_egp']),
+            // Smart tariff removed: reported as 0 (columns kept, ignored).
+            'tariffBase' => 0,
+            'tariffPerKm' => 0,
+            'tariffPerMinute' => 0,
+            'tariffMinimum' => 0,
             'recvAgingAlertDays' => num0($settings['receivables_aging_alert_days']),
             'maintWarnKm' => num0($settings['maintenance_warn_km']),
             'maintWarnDays' => num0($settings['maintenance_warn_days']),
@@ -1692,6 +2137,7 @@ function actionBootstrap($user)
         'rolePermissions'   => empty($rolePerms) ? new stdClass() : $rolePerms,
         'shifts'      => $shifts,
         'movements'   => $movements,
+        'tourismDaily' => $tourismDaily,
         'odometerAlerts' => odometerAlertsForUser($user),
         'tripFlags' => tripFlagsForUser($user),
         'userDevices' => userDevicesForUser($user),
@@ -1750,6 +2196,7 @@ function actionReportsData($user)
     if ($driverId !== null) { $where[] = 'm.driver_id = ?';  $params[] = $driverId; }
 
     $rows = qAll("SELECT m.*, s.branch_id AS branch_id,
+                         s.supervisor_id AS shift_supervisor_id,
                          oa.id AS gap_alert_id, oa.expected_km AS gap_expected_km,
                          oa.actual_km AS gap_actual_km, oa.diff_km AS gap_diff_km,
                          oa.reason AS gap_reason, oa.status AS gap_status,
@@ -1767,13 +2214,25 @@ function actionReportsData($user)
     $movements = [];
     $count = 0; $revenue = 0.0;
     $byPay = ['cash' => 0.0, 'visa' => 0.0, 'hotel' => 0.0, 'casino' => 0.0, 'room' => 0.0];
+    $rowIds = [];
+    foreach ($rows as $r) { $rowIds[] = (int)$r['id']; }
+    $paymentsMap = paymentsByMovementIds($rowIds);
+    $editsMap = collectionEditsByMovementIds($rowIds);
     foreach ($rows as $r) {
-        $movements[] = shapeMovement($r, true, hasPerm($user, 'trip_flags.view'));
-        if ($r['status'] === 'closed') {
+        $shaped = shapeMovement($r, true, hasPerm($user, 'trip_flags.view'),
+                                $user, $paymentsMap, $editsMap);
+        $movements[] = $shaped;
+        // Revenue from payment lines (EGP lines only); free/tourism
+        // orders never count as revenue trips.
+        if ($r['status'] === 'closed' && movementTripType($r) === 'paid') {
             $count++;
-            if ($r['currency'] === 'EGP') {
-                $revenue += (float)$r['price'];
-                if (isset($byPay[$r['pay_method']])) { $byPay[$r['pay_method']] += (float)$r['price']; }
+            foreach ($shaped['payments'] as $line) {
+                if ($line['currency'] === 'EGP') {
+                    $revenue += (float)$line['amount'];
+                    if (isset($byPay[$line['method']])) {
+                        $byPay[$line['method']] += (float)$line['amount'];
+                    }
+                }
             }
         }
     }
@@ -2019,6 +2478,10 @@ function actionReportsProfitability($user)
               automatic EGP commission exactly like the revenue sheet. */
         $params = [$from, $to];
         $scope = profitScopeClause('s.branch_id', $scopeIds, $params);
+        $hasPayLines = v18TableExists('movement_payments');
+        $legacyOnly = $hasPayLines
+            ? ' AND NOT EXISTS (SELECT 1 FROM movement_payments mp0'
+              . ' WHERE mp0.movement_id = m.id)' : '';
         $moveRows = qAll(
             "SELECT s.branch_id AS branch_id, b.name AS branch_name,
                     m.shift_id, m.car_id, c.plate, c.model,
@@ -2046,11 +2509,58 @@ function actionReportsProfitability($user)
              JOIN drivers d ON d.id = m.driver_id
              JOIN branches cb ON cb.id = c.branch_id
              JOIN branches db ON db.id = d.branch_id
-             WHERE m.status = 'closed' AND m.move_date BETWEEN ? AND ?" . $scope . "
+             WHERE m.status = 'closed' AND m.move_date BETWEEN ? AND ?" . $scope
+             . paidTripClause('m') . $legacyOnly . "
              GROUP BY s.branch_id, b.name, m.shift_id, m.car_id, c.plate,
                       c.model, c.branch_id, cb.name, m.driver_id, d.name,
                       d.branch_id, db.name, m.currency",
             $params);
+        if ($hasPayLines) {
+            // Split-payment movements: revenue/commission attributed
+            // per payment-line currency (commission allocated by line
+            // share); trips/km counted once, on the movement's own
+            // summary-currency row.
+            $params2 = [$from, $to];
+            $scope2 = profitScopeClause('s.branch_id', $scopeIds, $params2);
+            $lineRows = qAll(
+                "SELECT s.branch_id AS branch_id, b.name AS branch_name,
+                        m.shift_id, m.car_id, c.plate, c.model,
+                        c.branch_id AS car_branch_id, cb.name AS car_branch_name,
+                        m.driver_id, d.name AS driver_name,
+                        d.branch_id AS driver_branch_id, db.name AS driver_branch_name,
+                        mp.currency AS currency,
+                        SUM(CASE WHEN mp.currency = m.currency THEN 1 ELSE 0 END) AS trips,
+                        SUM(CASE WHEN mp.currency = m.currency
+                                  AND m.km_in IS NOT NULL AND m.km_in >= m.km_out
+                                 THEN 1 ELSE 0 END) AS trips_with_km,
+                        SUM(CASE WHEN mp.currency = m.currency
+                                  AND m.km_in IS NOT NULL AND m.km_in >= m.km_out
+                                 THEN m.km_in - m.km_out ELSE 0 END) AS km,
+                        SUM(mp.amt) AS revenue,
+                        SUM(COALESCE(m.commission_amount,
+                            COALESCE(m.price, 0) * COALESCE(m.commission_rate, 0) / 100)
+                            * mp.amt / NULLIF(m.price, 0)) AS commission,
+                        SUM(CASE WHEN mp.currency = 'EGP' AND m.km_in IS NOT NULL
+                                      AND m.km_in >= m.km_out
+                                 THEN mp.amt ELSE 0 END) AS revenue_egp_with_km
+                 FROM movements m
+                 JOIN (SELECT movement_id, currency, SUM(amount) AS amt
+                       FROM movement_payments GROUP BY movement_id, currency) mp
+                      ON mp.movement_id = m.id
+                 JOIN shifts s ON s.id = m.shift_id
+                 JOIN branches b ON b.id = s.branch_id
+                 JOIN cars c ON c.id = m.car_id
+                 JOIN drivers d ON d.id = m.driver_id
+                 JOIN branches cb ON cb.id = c.branch_id
+                 JOIN branches db ON db.id = d.branch_id
+                 WHERE m.status = 'closed' AND m.move_date BETWEEN ? AND ?" . $scope2
+                 . paidTripClause('m') . "
+                 GROUP BY s.branch_id, b.name, m.shift_id, m.car_id, c.plate,
+                          c.model, c.branch_id, cb.name, m.driver_id, d.name,
+                          d.branch_id, db.name, mp.currency",
+                $params2);
+            $moveRows = array_merge($moveRows, $lineRows);
+        }
 
         $groups = [];
         foreach ($moveRows as $r) {
@@ -2692,7 +3202,8 @@ function actionReportsDemand($user)
              FROM movements m
              JOIN shifts s ON s.id = m.shift_id
              JOIN branches b ON b.id = s.branch_id
-             WHERE m.status = 'closed' AND m.move_date BETWEEN ? AND ?" . $scope . "
+             WHERE m.status = 'closed' AND m.move_date BETWEEN ? AND ?" . $scope
+             . paidTripClause('m') . "
              ORDER BY m.move_date, m.id",
             $params);
         foreach ($moveRows as $r) {
@@ -2990,34 +3501,71 @@ function actionReportsMorning($user)
             'revenueEGP' => 0.0, 'revenueUSD' => 0.0, 'revenueEUR' => 0.0,
         ];
         $payTotals = morningBlankPay();
+        // Trip counts: closed counts paid orders only (free/tourism
+        // are not revenue trips); open/cancelled count everything.
+        $tripTypeExpr = movementColumnExists('trip_type')
+            ? "COALESCE(m.trip_type, 'paid')" : "'paid'";
+        $params = [$reportDate];
+        $scope = morningScopeClause('s.branch_id', $scopeIds, $params);
+        $countRows = qAll(
+            'SELECT s.branch_id AS branch_id, m.status, ' . $tripTypeExpr
+            . ' AS trip_type, COUNT(*) AS trip_count'
+            . ' FROM movements m JOIN shifts s ON s.id = m.shift_id'
+            . ' WHERE m.move_date = ?' . $scope
+            . ' GROUP BY s.branch_id, m.status, trip_type',
+            $params);
+        foreach ($countRows as $r) {
+            $bid = (int)$r['branch_id'];
+            if (!isset($byBranch[$bid])) { continue; }
+            $count = (int)$r['trip_count'];
+            if ($r['status'] === 'open') {
+                $byBranch[$bid]['tripsOpen'] += $count;
+                $totals['tripsOpen'] += $count;
+            } elseif ($r['status'] === 'cancelled') {
+                $byBranch[$bid]['tripsCancelled'] += $count;
+                $totals['tripsCancelled'] += $count;
+            } elseif ($r['status'] === 'closed' && $r['trip_type'] === 'paid') {
+                $byBranch[$bid]['tripsClosed'] += $count;
+                $totals['tripsClosed'] += $count;
+            }
+        }
+        // Revenue from payment lines; legacy movements without lines
+        // fall back to pay_method/price/currency.
+        $hasPayLines = v18TableExists('movement_payments');
         $params = [$reportDate];
         $scope = morningScopeClause('s.branch_id', $scopeIds, $params);
         $rows = qAll(
-            'SELECT s.branch_id AS branch_id, m.status, m.currency,'
+            'SELECT s.branch_id AS branch_id, m.currency,'
             . ' m.pay_method, COUNT(*) AS trip_count,'
             . ' COALESCE(SUM(m.price), 0) AS amount'
             . ' FROM movements m JOIN shifts s ON s.id = m.shift_id'
-            . ' WHERE m.move_date = ?' . $scope
-            . ' GROUP BY s.branch_id, m.status, m.currency, m.pay_method',
+            . " WHERE m.move_date = ? AND m.status = 'closed'" . $scope
+            . paidTripClause('m')
+            . ($hasPayLines
+                ? ' AND NOT EXISTS (SELECT 1 FROM movement_payments mp0'
+                  . ' WHERE mp0.movement_id = m.id)' : '')
+            . ' GROUP BY s.branch_id, m.currency, m.pay_method',
             $params);
+        if ($hasPayLines) {
+            $params = [$reportDate];
+            $scope = morningScopeClause('s.branch_id', $scopeIds, $params);
+            $lineRows = qAll(
+                'SELECT s.branch_id AS branch_id, mp.currency AS currency,'
+                . ' mp.method AS pay_method, COUNT(DISTINCT m.id) AS trip_count,'
+                . ' COALESCE(SUM(mp.amount), 0) AS amount'
+                . ' FROM movements m JOIN shifts s ON s.id = m.shift_id'
+                . ' JOIN movement_payments mp ON mp.movement_id = m.id'
+                . " WHERE m.move_date = ? AND m.status = 'closed'" . $scope
+                . paidTripClause('m')
+                . ' GROUP BY s.branch_id, mp.currency, mp.method',
+                $params);
+            $rows = array_merge($rows, $lineRows);
+        }
         foreach ($rows as $r) {
             $bid = (int)$r['branch_id'];
             if (!isset($byBranch[$bid])) { continue; }
             $count = (int)$r['trip_count'];
             $amount = (float)$r['amount'];
-            if ($r['status'] === 'open') {
-                $byBranch[$bid]['tripsOpen'] += $count;
-                $totals['tripsOpen'] += $count;
-                continue;
-            }
-            if ($r['status'] === 'cancelled') {
-                $byBranch[$bid]['tripsCancelled'] += $count;
-                $totals['tripsCancelled'] += $count;
-                continue;
-            }
-            if ($r['status'] !== 'closed') { continue; }
-            $byBranch[$bid]['tripsClosed'] += $count;
-            $totals['tripsClosed'] += $count;
             if ($r['currency'] === 'USD') {
                 $byBranch[$bid]['revenueUSD'] += $amount;
                 $totals['revenueUSD'] += $amount;
@@ -3194,7 +3742,7 @@ function actionReportsMorning($user)
             . ' FROM receivables r'
             . ' JOIN movements m ON m.id = r.movement_id'
             . " LEFT JOIN branches cb ON r.party_type = 'casino'"
-            . " AND cb.type = 'casino' AND cb.code = m.casino_code"
+            . ' AND cb.type = \'casino\' AND cb.code = ' . recvCasinoExpr()
             . ' LEFT JOIN branches sb ON sb.id = COALESCE(cb.id, r.branch_id)'
             . ' LEFT JOIN (SELECT receivable_id, SUM(amount) AS paid_total'
             . ' FROM receivable_payments GROUP BY receivable_id) paid'
@@ -4428,6 +4976,36 @@ function actionShiftsOpen($user)
               'branch:' . $branch['name'] . ';receiver_id:' . $supervisorId . ';');
     }
 
+    // Carried movements: open movements left in CLOSED shifts of this
+    // branch (shift closed while cars were still out) move into the
+    // new shift so its supervisor can close them; the origin shift is
+    // kept in carried_from_shift_id and each transfer is audited.
+    $carriedIds = [];
+    if (movementColumnExists('carried_from_shift_id')) {
+        $carriedRows = qAll(
+            "SELECT m.id, m.shift_id AS old_shift_id, m.car_id, c.plate
+             FROM movements m
+             JOIN shifts old ON old.id = m.shift_id
+             JOIN cars c ON c.id = m.car_id
+             WHERE m.status = 'open' AND old.status = 'closed'
+               AND old.branch_id = ? AND m.shift_id <> ?
+             ORDER BY m.id FOR UPDATE",
+            [$branchId, $shiftId]);
+        foreach ($carriedRows as $cm) {
+            q('UPDATE movements SET shift_id = ?, carried_from_shift_id = ? WHERE id = ?',
+              [$shiftId, (int)$cm['old_shift_id'], (int)$cm['id']]);
+            $carriedIds[] = (string)(int)$cm['id'];
+            audit((int)$user['id'],
+                  'ترحيل حركة مفتوحة — سيارة ' . $cm['plate']
+                      . ' — من وردية مغلقة رقم #' . (int)$cm['old_shift_id']
+                      . ' إلى الوردية الجديدة رقم ' . $serial
+                      . ' — فرع ' . $branch['name'],
+                  'movement', (int)$cm['id'],
+                  'shift_id:' . $shiftId . ';carried_from_shift_id:'
+                      . (int)$cm['old_shift_id'] . ';');
+        }
+    }
+
     audit((int)$user['id'],
           'فتح وردية ' . shiftTypeAr($type) . ' رقم ' . $serial . ' — فرع ' . $branch['name']
               . ' — المشرف ' . $supervisor['name'],
@@ -4437,6 +5015,8 @@ function actionShiftsOpen($user)
     out([
         'id'        => (string)$shiftId,
         'serial'    => $serial,
+        'carriedMovements' => count($carriedIds),
+        'carriedMovementIds' => $carriedIds,
         'custodyIn' => [
             'EGP' => num0($custodyIn['EGP']),
             'USD' => num0($custodyIn['USD']),
@@ -4509,10 +5089,30 @@ function expectedCustody($shift)
         'USD' => (float)$shift['custody_in_usd'],
         'EUR' => (float)$shift['custody_in_eur'],
     ];
-    foreach (qAll("SELECT currency, COALESCE(SUM(price),0) AS total FROM movements
-                   WHERE shift_id = ? AND status = 'closed' AND pay_method = 'cash'
-                   GROUP BY currency", [(int)$shift['id']]) as $r) {
-        if (isset($expected[$r['currency']])) { $expected[$r['currency']] += (float)$r['total']; }
+    // Cash actually collected: cash payment lines per currency, plus
+    // legacy closed cash movements that have no payment lines.
+    if (v18TableExists('movement_payments')) {
+        foreach (qAll("SELECT mp.currency, COALESCE(SUM(mp.amount),0) AS total
+                       FROM movement_payments mp
+                       JOIN movements m ON m.id = mp.movement_id
+                       WHERE m.shift_id = ? AND m.status = 'closed'
+                         AND mp.method = 'cash'
+                       GROUP BY mp.currency", [(int)$shift['id']]) as $r) {
+            if (isset($expected[$r['currency']])) { $expected[$r['currency']] += (float)$r['total']; }
+        }
+        foreach (qAll("SELECT currency, COALESCE(SUM(price),0) AS total FROM movements
+                       WHERE shift_id = ? AND status = 'closed' AND pay_method = 'cash'
+                         AND NOT EXISTS (SELECT 1 FROM movement_payments mp
+                                         WHERE mp.movement_id = movements.id)
+                       GROUP BY currency", [(int)$shift['id']]) as $r) {
+            if (isset($expected[$r['currency']])) { $expected[$r['currency']] += (float)$r['total']; }
+        }
+    } else {
+        foreach (qAll("SELECT currency, COALESCE(SUM(price),0) AS total FROM movements
+                       WHERE shift_id = ? AND status = 'closed' AND pay_method = 'cash'
+                       GROUP BY currency", [(int)$shift['id']]) as $r) {
+            if (isset($expected[$r['currency']])) { $expected[$r['currency']] += (float)$r['total']; }
+        }
     }
     foreach (qAll('SELECT currency, COALESCE(SUM(amount),0) AS total FROM safe_withdrawals
                    WHERE shift_id = ? GROUP BY currency', [(int)$shift['id']]) as $r) {
@@ -4694,9 +5294,14 @@ function actionShiftsClose($user)
     requireShiftOperator($user, $shift);
     if ($shift['status'] !== 'open') { failConflict('الوردية مغلقة بالفعل'); }
 
-    $openMoves = (int)qVal("SELECT COUNT(*) FROM movements WHERE shift_id = ? AND status = 'open'", [$shiftId]);
-    if ($openMoves > 0) {
-        failConflict('لا يمكن إغلاق الوردية وبها حركات مفتوحة (' . $openMoves . ')');
+    // Open movements no longer block closing: they stay in this
+    // (closed) shift and are carried into the next open shift of the
+    // branch (see actionShiftsOpen); the owner may also close them
+    // directly. Their cash is not in this shift's custody yet.
+    $carriedIds = [];
+    foreach (qAll("SELECT id FROM movements WHERE shift_id = ? AND status = 'open' ORDER BY id",
+                  [$shiftId]) as $r) {
+        $carriedIds[] = (string)(int)$r['id'];
     }
 
     // Feature 3: close photos are validated before anything is written, so
@@ -4767,6 +5372,9 @@ function actionShiftsClose($user)
 
     audit((int)$user['id'],
           'إغلاق وردية رقم ' . (int)$shift['serial'] . ' — فرع ' . $branch['name']
+              . (empty($carriedIds) ? ''
+                  : ' — مع ترحيل ' . count($carriedIds)
+                    . ' حركة مفتوحة للوردية التالية')
               . ' — تسليم العهدة إلى ' . $receiver['name']
               . (empty($closePhotoKinds) ? ' — بدون صور تقفيل'
                   : ' — مع صور تقفيل (' . implode(' + ', array_map(
@@ -4778,6 +5386,8 @@ function actionShiftsClose($user)
 
     out([
         'id'       => (string)$shiftId,
+        'carriedMovements' => count($carriedIds),
+        'carriedMovementIds' => $carriedIds,
         'counted'  => ['EGP' => num0($counted['EGP']), 'USD' => num0($counted['USD']), 'EUR' => num0($counted['EUR'])],
         'expected' => ['EGP' => num0($expected['EGP']), 'USD' => num0($expected['USD']), 'EUR' => num0($expected['EUR'])],
         'diff'     => ['EGP' => num0($diff['EGP']), 'USD' => num0($diff['USD']), 'EUR' => num0($diff['EUR'])],
@@ -5111,17 +5721,12 @@ function detectTripFlags($user, $shift, $car, $driverId, $movementId, $vals, $is
         // (a) Price below the owner-set minimum (separate from tariff rates).
         $minPrice = (float)$settings['trip_flag_min_price_egp'];
         $price = (float)$vals['price'];
-        if ($minPrice > 0 && $vals['currency'] === 'EGP' && $price < $minPrice) {
+        // Free/tourism orders are price 0 by design — never flag them.
+        $tripType = isset($vals['tripType']) ? $vals['tripType'] : 'paid';
+        if ($tripType === 'paid' && $minPrice > 0
+            && $vals['currency'] === 'EGP' && $price < $minPrice) {
             $belowDetails = 'السعر المسجل ' . num0($price)
                 . ' ج.م أقل من الحد الأدنى المعتمد ' . num0($minPrice) . ' ج.م';
-            // Feature 7 integration: note when even the smart-tariff
-            // suggestion sits below this minimum (owner rates vs flag
-            // threshold mismatch), so the review sees both numbers.
-            $suggested = isset($vals['suggestedPrice']) ? $vals['suggestedPrice'] : null;
-            if ($suggested !== null && (float)$suggested < $minPrice) {
-                $belowDetails .= ' — والسعر المقترح بالتعريفة الذكية '
-                    . num0($suggested) . ' ج.م أيضاً أقل من هذا الحد';
-            }
             $flagId = createTripFlag(
                 $user, $shift, $car, $driverId, $movementId,
                 'price_below_minimum', $belowDetails,
@@ -5652,8 +6257,8 @@ function shapeBooking($r)
         'expectedPay'      => sstr($r['expected_pay_method']),
         'expectedPrice'    => num($r['expected_price']),
         'estimatedKm'      => isset($r['estimated_km']) ? num($r['estimated_km']) : null,
-        'suggestedPrice'   => isset($r['suggested_price']) ? num($r['suggested_price']) : null,
-        'overrideReason'   => isset($r['override_reason']) ? sstr($r['override_reason']) : '',
+        'suggestedPrice'   => null,
+        'overrideReason'   => '',
         'status'           => sstr($r['status']),
         'statusLbl'        => bookingStatusAr($r['status']),
         'carId'            => sid($r['car_id']),
@@ -5823,16 +6428,9 @@ function bookingFields($user, $b, $existing)
             && $existing['estimated_km'] !== null
             ? (float)$existing['estimated_km'] : null;
     }
-    // Smart tariff: suggestion from estimated km + expected duration,
-    // computed server-side; a differing expected price needs a reason
-    // (an unchanged recorded reason still applies on partial updates).
-    $f['suggested_price'] = tariffSuggestedPrice(
-        settingsValues(), $branch, $f['estimated_km'], $f['duration_minutes']);
-    $fallbackReason = $existing !== null && isset($existing['override_reason'])
-        ? sstr($existing['override_reason']) : '';
-    $overrideReason = tariffOverrideReason(
-        $b, $f['suggested_price'], $f['expected_price'], 'EGP', $fallbackReason);
-    $f['override_reason'] = $overrideReason === '' ? null : $overrideReason;
+    // Smart tariff removed: no suggestion, no override reason.
+    $f['suggested_price'] = null;
+    $f['override_reason'] = null;
     return $f;
 }
 
@@ -5867,13 +6465,11 @@ function actionBookingsCreate($user)
     audit((int)$user['id'],
           'إنشاء ' . bookingAuditLabel($f, $branch['name'])
               . ' — الحالة ' . bookingStatusAr($status)
-              . tariffAuditSuffix($f['suggested_price'], $f['expected_price'],
-                                  $f['override_reason']),
+,
           'booking', $id, 'branch_id:' . (int)$f['branch_id'] . ';');
     txCommit();
     out(['id' => (string)$id, 'status' => $status,
-         'suggestedPrice' => $f['suggested_price'] === null
-             ? null : num0($f['suggested_price'])]);
+         'suggestedPrice' => null]);
 }
 
 function actionBookingsUpdate($user)
@@ -5911,13 +6507,11 @@ function actionBookingsUpdate($user)
     audit((int)$user['id'],
           'تعديل ' . bookingAuditLabel($f, $branch['name'])
               . ($overrideReason !== '' ? ' — تجاوز تعارض: ' . $overrideReason : '')
-              . tariffAuditSuffix($f['suggested_price'], $f['expected_price'],
-                                  $f['override_reason']),
+,
           'booking', $id, 'branch_id:' . (int)$f['branch_id'] . ';');
     txCommit();
     out(['id' => (string)$id,
-         'suggestedPrice' => $f['suggested_price'] === null
-             ? null : num0($f['suggested_price'])]);
+         'suggestedPrice' => null]);
 }
 
 /** Overlapping live bookings / near-term open movements for a car+driver. */
@@ -6413,29 +7007,21 @@ function actionBookingsConvert($user)
         $expectedReturn = date('Y-m-d H:i:s',
             strtotime($outAt) + (int)$booking['duration_minutes'] * 60);
     }
-    // Smart tariff carried from the booking estimate; recomputed
-    // server-side at convert time (rates/multiplier may have changed).
-    // A differing expected price keeps the booking's recorded reason,
-    // or needs a fresh one in this request.
+    // Smart tariff removed: no suggestion / override reason at convert.
     $estimatedKm = isset($booking['estimated_km']) && $booking['estimated_km'] !== null
         ? (float)$booking['estimated_km'] : null;
-    $suggestedPrice = tariffSuggestedPrice(
-        settingsValues(), $branch, $estimatedKm, (int)$booking['duration_minutes']);
-    $tariffReason = tariffOverrideReason(
-        $b, $suggestedPrice, $price, 'EGP',
-        isset($booking['override_reason']) ? sstr($booking['override_reason']) : '');
     q("INSERT INTO movements
          (shift_id, booking_id, car_id, driver_id, move_date, out_time, out_at,
           expected_return_at, km_out,
           from_place, to_place, price, estimated_km, estimated_duration_minutes,
           suggested_price, override_reason, currency, pay_method, casino_code,
-          client_ref, receipt_no, notes, status, commission_rate, commission_amount, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'EGP', ?, NULL, ?, ?, ?, 'open', 0, 0, ?)",
+          client_ref, receipt_no, notes, status, commission_rate, commission_amount,
+          trip_type, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'EGP', ?, NULL, ?, ?, ?, 'open', 0, 0, 'paid', ?)",
       [(int)$shift['id'], $id, $carId, $driverId, $date, $outTime,
        $outAt, $expectedReturn, $kmOut,
        sstr($booking['from_place']), sstr($booking['to_place']),
        $price, $estimatedKm, (int)$booking['duration_minutes'],
-       $suggestedPrice, $tariffReason === '' ? null : $tariffReason,
        $pay, mb_substr($client, 0, 150),
        $receipt === '' ? null : $receipt, $notes, (int)$user['id']]);
     $movementId = (int)db()->lastInsertId();
@@ -6446,14 +7032,13 @@ function actionBookingsConvert($user)
     $tripFlagIds = detectTripFlags($user, $shift, $car, $driverId, $movementId, [
         'price' => $price, 'currency' => 'EGP', 'receipt' => $receipt,
         'kmOut' => $kmOut, 'kmIn' => null, 'outTime' => $outTime, 'inTime' => null,
-        'suggestedPrice' => $suggestedPrice,
+        'tripType' => 'paid',
     ], false);
     q("UPDATE bookings SET status = 'in_progress', updated_by = ? WHERE id = ?",
       [(int)$user['id'], $id]);
     audit((int)$user['id'],
           'بدء رحلة حجز ' . $booking['client_name'] . ' — سيارة ' . $car['plate']
-              . ' — سائق ' . $driver['name'] . ' — وردية مسلسل ' . (int)$shift['serial']
-              . tariffAuditSuffix($suggestedPrice, $price, $tariffReason),
+              . ' — سائق ' . $driver['name'] . ' — وردية مسلسل ' . (int)$shift['serial'],
           'booking', $id,
           'branch_id:' . (int)$booking['branch_id'] . ';movement_id:' . $movementId . ';');
     txCommit();
@@ -6470,7 +7055,7 @@ function actionBookingsConvert($user)
         'odometerAlertId' => $alertId === null ? null : (string)$alertId,
         'odometerGap' => $gapOut,
         'tripFlagIds' => $tripFlagIdsOut,
-        'suggestedPrice' => $suggestedPrice === null ? null : num0($suggestedPrice),
+        'suggestedPrice' => null,
     ]);
 }
 
@@ -7738,6 +8323,9 @@ function actionQrHistory($user)
             'pay'        => $financialHidden ? '' : sstr($r['pay_method']),
             'client'     => $financialHidden ? '' : sstr($r['client_ref']),
             'status'     => sstr($r['status']),
+            'tripType'   => movementTripType($r),
+            'endState'   => isset($r['end_state']) && $r['end_state'] !== null
+                ? sstr($r['end_state']) : null,
         ];
     }
 
@@ -8901,15 +9489,59 @@ function actionMovementsCreate($user)
     if ($car['base_status'] === 'maintenance') { failConflict('السيارة في الصيانة'); }
     if ((int)$driver['is_active'] !== 1) { failValidation('السائق موقوف'); }
 
+    // Car/driver availability: only an OPEN movement blocks (a car
+    // left at the customer — end_state 'outside' — is free to chain).
     $busyCar = qOne("SELECT id FROM movements WHERE car_id = ? AND status = 'open'", [$carId]);
     if ($busyCar !== null) { failConflict('السيارة لديها حركة مفتوحة بالفعل'); }
     $busyDriver = qOne("SELECT id FROM movements WHERE driver_id = ? AND status = 'open'", [$driverId]);
     if ($busyDriver !== null) { failConflict('السائق لديه حركة مفتوحة بالفعل'); }
 
+    // Trip type: paid (normal), free (مجاني — beneficiary required,
+    // price 0) or tourism (سياحة يومية — daily_value, price 0).
+    $tripType = vEnum($b, ['trip_type', 'tripType'], 'نوع الطلب',
+                      ['paid', 'free', 'tourism'], false, 'paid');
+    $beneficiary = vStr($b, ['beneficiary'], 'المستفيد من الطلب المجاني',
+                        false, 255, '');
+    if ($tripType === 'free' && $beneficiary === '') {
+        failValidation('الطلب المجاني لازم يتسجل المستفيد منه');
+    }
+    $dailyValue = vNum($b, ['daily_value', 'dailyValue'], 'القيمة اليومية',
+                       false, 0, 100000000, null);
+    if ($tripType !== 'tourism') { $dailyValue = null; }
+
+    // Chained order: parent must be closed with end_state 'outside'
+    // («إنهاء عند العميل») on the same car. km_out / from_place then
+    // default to the parent's km_in / to_place.
+    $parentId = vInt($b, ['parent_movement_id', 'parentMovementId'],
+                     'الحركة السابقة', false, 1, null, null);
+    $parent = null;
+    if ($parentId !== null) {
+        $parent = qOne('SELECT * FROM movements WHERE id = ? FOR UPDATE', [$parentId]);
+        if ($parent === null) { failNotFound('الحركة السابقة غير موجودة'); }
+        if ($parent['status'] !== 'closed'
+            || !isset($parent['end_state']) || $parent['end_state'] !== 'outside') {
+            failValidation('الطلب المتسلسل يكون بعد حركة منتهية عند العميل فقط');
+        }
+        if ((int)$parent['car_id'] !== $carId) {
+            failValidation('الطلب المتسلسل لازم يكون على نفس سيارة الحركة السابقة');
+        }
+        $existingChild = qOne(
+            "SELECT id FROM movements WHERE parent_movement_id = ?
+              AND status <> 'cancelled' LIMIT 1", [$parentId]);
+        if ($existingChild !== null) {
+            failConflict('الحركة السابقة اتعمل منها طلب متسلسل بالفعل (#'
+                . (int)$existingChild['id'] . ')');
+        }
+    }
+
     $date = vDate($b, ['move_date', 'date'], 'تاريخ الحركة', false, dstr($shift['shift_date']));
     $outTime = vTime($b, ['out_time', 'outTime'], 'وقت الخروج', false, date('H:i'));
-    $kmOut = vNum($b, ['km_out', 'kmOut'], 'عداد الخروج', false, 0, 10000000, (float)$car['odometer']);
-    $from = vStr($b, ['from_place', 'from'], 'من', false, 150, '');
+    $kmOutDefault = $parent !== null && $parent['km_in'] !== null
+        ? (float)$parent['km_in'] : (float)$car['odometer'];
+    $kmOut = vNum($b, ['km_out', 'kmOut'], 'عداد الخروج', false, 0, 10000000, $kmOutDefault);
+    $fromDefault = $parent !== null ? sstr($parent['to_place']) : '';
+    $from = hasInp($b, ['from_place', 'from'])
+        ? vStr($b, ['from_place', 'from'], 'من', false, 150, '') : $fromDefault;
     $to = vStr($b, ['to_place', 'to'], 'إلى', false, 150, '');
     $client = vStr($b, ['client_ref', 'client'], 'العميل / الغرفة', false, 150, '');
     $receipt = vStr($b, ['receipt_no', 'receipt'], 'رقم الإيصال', false, 50, '');
@@ -8921,45 +9553,79 @@ function actionMovementsCreate($user)
                  ['cash', 'visa', 'hotel', 'casino', 'room'], false, 'cash');
     $casino = vStr($b, ['casino_code', 'casino'], 'كود الكازينو', false, 20, '');
     $casino = $casino === '' ? null : strtoupper($casino);
+    if ($tripType !== 'paid') {
+        // Free/tourism: no price, no payment method, no commission.
+        $price = 0;
+        $currency = 'EGP';
+        $pay = null;
+        $casino = null;
+    }
     $outAt = $date . ' ' . $outTime . ':00';
     $expectedReturn = parseExpectedReturn($b, $outAt);
-    // Smart tariff estimate (optional): suggested price from estimated
-    // km + estimated duration. An early-entered EGP price differing
-    // from the suggestion needs a recorded reason; no price yet = the
-    // suggestion is stored for close-time comparison.
     $estimatedKm = vNum($b, ['estimated_km', 'estimatedKm'],
                         'المسافة المتوقعة (كم)', false, 0, 100000, null);
     $estimatedMinutes = vInt($b, ['estimated_duration_minutes', 'estimatedDurationMinutes'],
                              'المدة المتوقعة (دقيقة)', false, 1, 10080, null);
     $branch = getBranch((int)$shift['branch_id']);
-    $suggestedPrice = tariffSuggestedPrice(
-        settingsValues(), $branch, $estimatedKm, $estimatedMinutes);
-    $effectiveCurrency = $currency;
-    if ($branch['pay_rule'] === 'room' || $pay !== 'cash') { $effectiveCurrency = 'EGP'; }
-    $tariffReason = tariffOverrideReason(
-        $b, $suggestedPrice, $price, $effectiveCurrency);
+
+    // Tourism daily may be recorded already finished: close_immediately
+    // or an in_time/km_in in the request creates it closed (km_in
+    // optional, defaults to km_out).
+    $status = 'open';
+    $inTime = null;
+    $kmIn = null;
+    $endState = null;
+    $closedBy = null;
+    if ($tripType === 'tourism'
+        && (vBool($b, ['close_immediately', 'closeImmediately'], false)
+            || hasInp($b, ['in_time', 'inTime', 'km_in', 'kmIn']))) {
+        $status = 'closed';
+        $inTime = vTime($b, ['in_time', 'inTime'], 'وقت الدخول', false, date('H:i'));
+        $kmIn = vNum($b, ['km_in', 'kmIn'], 'عداد الدخول', false, 0, 10000000, $kmOut);
+        if ($kmIn < $kmOut) {
+            failValidation('عداد الدخول لا يمكن أن يكون أقل من عداد الخروج');
+        }
+        $endState = vEnum($b, ['end_state', 'endState'], 'نهاية الحركة',
+                          ['returned', 'outside'], false, 'returned');
+        $closedBy = (int)$user['id'];
+    }
 
     // Odometer-gap smart alert: km_out must equal the car's last recorded
-    // km_in. First trip / exact match: no alert. Mismatch: reason required.
-    $gap = odometerGap($carId, $kmOut);
+    // km_in. Skipped for a chained order starting exactly at the
+    // parent's km_in (the car never came back).
+    $gap = null;
     $gapReason = '';
-    if ($gap !== null) {
-        $gapReason = requireOdometerGapReason($b, $gap, $car);
+    $chainedExact = $parent !== null && $parent['km_in'] !== null
+        && round($kmOut, 1) === round((float)$parent['km_in'], 1);
+    if (!$chainedExact) {
+        $gap = odometerGap($carId, $kmOut);
+        if ($gap !== null) {
+            $gapReason = requireOdometerGapReason($b, $gap, $car);
+        }
     }
 
     q("INSERT INTO movements
-         (shift_id, car_id, driver_id, move_date, out_time, out_at,
-          expected_return_at, km_out,
+         (shift_id, car_id, driver_id, move_date, out_time, in_time, out_at,
+          expected_return_at, km_out, km_in,
           from_place, to_place, price, estimated_km, estimated_duration_minutes,
           suggested_price, override_reason, currency, pay_method, casino_code,
-          client_ref, receipt_no, notes, status, commission_rate, commission_amount, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 0, 0, ?)",
-      [$shiftId, $carId, $driverId, $date, $outTime, $outAt, $expectedReturn, $kmOut,
+          client_ref, receipt_no, notes, status, commission_rate, commission_amount,
+          trip_type, end_state, parent_movement_id, beneficiary, daily_value,
+          created_by, closed_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?,
+               ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?)",
+      [$shiftId, $carId, $driverId, $date, $outTime, $inTime, $outAt,
+       $expectedReturn, $kmOut, $kmIn,
        $from, $to, $price, $estimatedKm, $estimatedMinutes,
-       $suggestedPrice, $tariffReason === '' ? null : $tariffReason,
        $currency, $pay, $casino,
-       $client, $receipt === '' ? null : $receipt, $notes, (int)$user['id']]);
+       $client, $receipt === '' ? null : $receipt, $notes, $status,
+       $tripType, $endState, $parentId,
+       $beneficiary === '' ? null : $beneficiary, $dailyValue,
+       (int)$user['id'], $closedBy]);
     $id = (int)db()->lastInsertId();
+    if ($status === 'closed' && $kmIn !== null && $kmIn > (float)$car['odometer']) {
+        q('UPDATE cars SET odometer = ? WHERE id = ?', [$kmIn, $carId]);
+    }
     $alertId = null;
     if ($gap !== null) {
         $alertId = createOdometerAlert($user, $shift, $car, $id, $gap, $gapReason);
@@ -8968,14 +9634,20 @@ function actionMovementsCreate($user)
     // duration are finalised at close). Flag-only, never blocking.
     $tripFlagIds = detectTripFlags($user, $shift, $car, $driverId, $id, [
         'price' => $price, 'currency' => $currency, 'receipt' => $receipt,
-        'kmOut' => $kmOut, 'kmIn' => null, 'outTime' => $outTime, 'inTime' => null,
-        'suggestedPrice' => $suggestedPrice,
-    ], false);
+        'kmOut' => $kmOut, 'kmIn' => $kmIn, 'outTime' => $outTime,
+        'inTime' => $inTime, 'tripType' => $tripType,
+    ], $status === 'closed');
+    $typeLbl = $tripType === 'free' ? 'طلب مجاني'
+        : ($tripType === 'tourism' ? 'سياحة يومية' : 'حركة');
     audit((int)$user['id'],
-          'فتح حركة — سيارة ' . $car['plate'] . ' — سائق ' . $driver['name']
+          ($status === 'closed' ? 'تسجيل ' : 'فتح ') . $typeLbl
+              . ' — سيارة ' . $car['plate'] . ' — سائق ' . $driver['name']
               . ($to !== '' ? ' — إلى ' . $to : '')
-              . tariffAuditSuffix($suggestedPrice, $price, $tariffReason),
-          'movement', $id, 'shift_id:' . $shiftId . ';');
+              . ($tripType === 'free' ? ' — المستفيد: ' . $beneficiary : '')
+              . ($parentId !== null ? ' — طلب متسلسل بعد حركة #' . $parentId : ''),
+          'movement', $id,
+          'shift_id:' . $shiftId . ';trip_type:' . $tripType . ';'
+              . ($parentId !== null ? 'parent_movement_id:' . $parentId . ';' : ''));
     txCommit();
     $gapOut = null;
     if ($gap !== null) { $gapOut = odometerGapPayload($gap); }
@@ -8985,10 +9657,14 @@ function actionMovementsCreate($user)
     }
     out([
         'id' => (string)$id,
+        'status' => $status,
+        'tripType' => $tripType,
+        'endState' => $endState,
+        'parentMovementId' => $parentId === null ? null : (string)$parentId,
         'odometerAlertId' => $alertId === null ? null : (string)$alertId,
         'odometerGap' => $gapOut,
         'tripFlagIds' => $tripFlagIdsOut,
-        'suggestedPrice' => $suggestedPrice === null ? null : num0($suggestedPrice),
+        'suggestedPrice' => null,
     ]);
 }
 
@@ -9010,21 +9686,83 @@ function actionMovementsClose($user)
     txBegin();
     list($movement, $shift) = getMovementForOperator($user, $id);
     if ($movement['status'] !== 'open') { failConflict('الحركة ليست مفتوحة'); }
-    if ($shift['status'] !== 'open') { failConflict('الوردية مغلقة'); }
+    // Carried movement whose shift already closed: the owner may close
+    // it — first transferring it to the latest open shift of the
+    // branch when one exists (cash then lands in that shift's
+    // custody), otherwise closing it in the closed shift with audit.
+    // A supervisor closes carried movements once they reach his open
+    // shift (normal operator check above).
+    $transferredFromShiftId = null;
+    if ($shift['status'] !== 'open') {
+        if (!isOwner($user)) {
+            failConflict('الوردية مغلقة — الحركة هتترحّل للوردية التالية أو يقفلها المالك');
+        }
+        $openShift = qOne(
+            "SELECT * FROM shifts WHERE branch_id = ? AND status = 'open'
+             ORDER BY opened_at DESC, id DESC LIMIT 1 FOR UPDATE",
+            [(int)$shift['branch_id']]);
+        if ($openShift !== null && (int)$openShift['id'] !== (int)$shift['id']) {
+            $transferredFromShiftId = (int)$shift['id'];
+            q('UPDATE movements SET shift_id = ?, carried_from_shift_id = ? WHERE id = ?',
+              [(int)$openShift['id'], $transferredFromShiftId, $id]);
+            audit((int)$user['id'],
+                  'ترحيل حركة مفتوحة عند الإغلاق — من وردية مغلقة رقم #'
+                      . $transferredFromShiftId . ' إلى وردية مفتوحة رقم '
+                      . (int)$openShift['serial'],
+                  'movement', $id,
+                  'shift_id:' . (int)$openShift['id']
+                      . ';carried_from_shift_id:' . $transferredFromShiftId . ';');
+            $shift = $openShift;
+            $movement['shift_id'] = (int)$openShift['id'];
+        }
+    }
     $branch = getBranch((int)$shift['branch_id']);
     $car = getCar((int)$movement['car_id']);
 
-    $kmIn = vNum($b, ['km_in', 'kmIn'], 'عداد الدخول', true, 0, 10000000);
+    // Trip type may be set/changed at close (e.g. order turns free).
+    $tripType = vEnum($b, ['trip_type', 'tripType'], 'نوع الطلب',
+                      ['paid', 'free', 'tourism'], false, movementTripType($movement));
+    $beneficiary = hasInp($b, ['beneficiary'])
+        ? vStr($b, ['beneficiary'], 'المستفيد من الطلب المجاني', false, 255, '')
+        : (isset($movement['beneficiary']) && $movement['beneficiary'] !== null
+            ? sstr($movement['beneficiary']) : '');
+    if ($tripType === 'free' && $beneficiary === '') {
+        failValidation('الطلب المجاني لازم يتسجل المستفيد منه');
+    }
+    $dailyValue = hasInp($b, ['daily_value', 'dailyValue'])
+        ? vNum($b, ['daily_value', 'dailyValue'], 'القيمة اليومية',
+               false, 0, 100000000, null)
+        : (isset($movement['daily_value']) && $movement['daily_value'] !== null
+            ? (float)$movement['daily_value'] : null);
+    if ($tripType !== 'tourism') { $dailyValue = null; }
+
+    // End state: 'returned' (رجعت الفرع) or 'outside' («إنهاء عند
+    // العميل» — car stays out, next order chains from here).
+    $endState = vEnum($b, ['end_state', 'endState'], 'نهاية الحركة',
+                      ['returned', 'outside'], false, 'returned');
+
+    // km_in required except tourism (optional, defaults to km_out).
+    if ($tripType === 'tourism') {
+        $kmIn = vNum($b, ['km_in', 'kmIn'], 'عداد الدخول', false, 0, 10000000,
+                     (float)$movement['km_out']);
+    } else {
+        $kmIn = vNum($b, ['km_in', 'kmIn'], 'عداد الدخول', true, 0, 10000000);
+    }
     if ($kmIn < (float)$movement['km_out']) {
         failValidation('عداد الدخول لا يمكن أن يكون أقل من عداد الخروج');
     }
-    $price = vNum($b, ['price'], 'السعر', true, 0, 100000000);
-    if ($price <= 0) { failValidation('السعر يجب أن يكون أكبر من صفر'); }
+    if ($tripType === 'paid') {
+        $price = vNum($b, ['price'], 'السعر', true, 0, 100000000);
+        if ($price <= 0) { failValidation('السعر يجب أن يكون أكبر من صفر'); }
+    } else {
+        $price = 0;
+    }
+    $payFallback = sstr($movement['pay_method']) !== '' ? $movement['pay_method'] : 'cash';
     $pay = vEnum($b, ['pay_method', 'pay'], 'طريقة الدفع',
-                 ['cash', 'visa', 'hotel', 'casino', 'room'], false,
-                 sstr($movement['pay_method']) !== '' ? $movement['pay_method'] : 'cash');
+                 ['cash', 'visa', 'hotel', 'casino', 'room'], false, $payFallback);
+    $currencyFallback = sstr($movement['currency']) !== '' ? $movement['currency'] : 'EGP';
     $currency = vEnum($b, ['currency'], 'العملة', ['EGP', 'USD', 'EUR'], false,
-                      sstr($movement['currency']) !== '' ? $movement['currency'] : 'EGP');
+                      $currencyFallback);
     $casino = vStr($b, ['casino_code', 'casino'], 'كود الكازينو', false, 20,
                    sstr($movement['casino_code']));
     $casino = $casino === '' ? null : strtoupper($casino);
@@ -9040,75 +9778,61 @@ function actionMovementsClose($user)
     $notes = hasInp($b, ['notes'])
         ? vStr($b, ['notes'], 'ملاحظات', false, 500, '') : sstr($movement['notes']);
 
-    // Odometer-gap re-check at close: if this movement's km_out differed
-    // from the previous closed km_in and no alert was recorded at creation
-    // (e.g. opened before this feature), a reason is required now and the
-    // alert is created. An existing alert is never duplicated.
+    // Odometer-gap re-check at close (skipped for an exact chained
+    // start, and when an alert already exists).
     $existingAlert = qOne('SELECT id FROM odometer_alerts WHERE movement_id = ?', [$id]);
     $gap = null;
     $gapReason = '';
     if ($existingAlert === null) {
-        $gap = odometerGap((int)$movement['car_id'], (float)$movement['km_out'], $id);
-        if ($gap !== null) {
-            $gapReason = requireOdometerGapReason($b, $gap, $car);
+        $chainedExact = false;
+        if (!empty($movement['parent_movement_id'])) {
+            $parent = qOne('SELECT km_in FROM movements WHERE id = ?',
+                           [(int)$movement['parent_movement_id']]);
+            $chainedExact = $parent !== null && $parent['km_in'] !== null
+                && round((float)$movement['km_out'], 1) === round((float)$parent['km_in'], 1);
+        }
+        if (!$chainedExact) {
+            $gap = odometerGap((int)$movement['car_id'], (float)$movement['km_out'], $id);
+            if ($gap !== null) {
+                $gapReason = requireOdometerGapReason($b, $gap, $car);
+            }
         }
     }
 
-    // Branch payment rule wins over anything the front end sent.
-    if ($branch['pay_rule'] === 'room') {
-        $pay = 'room';
+    // Payments: split lines when sent, else the legacy single triple.
+    // Free/tourism: no lines, no receivable, no commission.
+    $settings = settingsValues();
+    if ($tripType === 'paid') {
+        $lines = parseMovementPayments($b, $price, $branch, $pay, $currency, $casino);
+        $summary = movementPaymentsSummary($lines, $price, $settings);
+        $pay = $summary['pay'];
+        $currency = $summary['currency'];
+        $casino = $summary['casino'];
+        $rate = $summary['rate'];
+        $commission = $summary['commission'];
+    } else {
+        $lines = [];
+        $pay = null;
         $currency = 'EGP';
         $casino = null;
+        $rate = 0;
+        $commission = 0;
     }
-    if ($pay !== 'cash') { $currency = 'EGP'; } // non-EGP is cash-only
-    if ($pay === 'casino') {
-        if ($casino === null) { failValidation('كود الكازينو مطلوب للدفع عبر الكازينو'); }
-        $allowed = ['RHC', 'LCC', 'RCC', 'KQC'];
-        foreach (qAll("SELECT code FROM branches WHERE type = 'casino' AND code IS NOT NULL AND code <> ''") as $r) {
-            $allowed[] = strtoupper((string)$r['code']);
-        }
-        if (!in_array($casino, $allowed, true)) {
-            failValidation('كود الكازينو غير صالح');
-        }
-    } else {
-        $casino = null;
-    }
-
-    $settings = settingsValues();
-    $rate = $pay === 'casino' ? $settings['commission_casino'] : $settings['commission_normal'];
-    $commission = round($price * $rate / 100, 2);
-
-    // Smart tariff at close: actual distance (km_in - km_out) + actual
-    // duration. When that is not computable (tariff off, or duration
-    // unknown past midnight) the create/booking suggestion already on
-    // the movement stays the comparison point. A differing EGP price
-    // requires a reason; the create-time reason still applies only
-    // when the price itself is unchanged.
-    $actualKm = round($kmIn - (float)$movement['km_out'], 1);
-    $actualMinutes = tariffDurationMinutes(sstr($movement['out_time']), $inTime);
-    $closeSuggested = tariffSuggestedPrice($settings, $branch, $actualKm, $actualMinutes);
-    $suggestedPrice = $closeSuggested;
-    if ($suggestedPrice === null && isset($movement['suggested_price'])
-        && $movement['suggested_price'] !== null) {
-        $suggestedPrice = (float)$movement['suggested_price'];
-    }
-    $fallbackReason = '';
-    if (isset($movement['override_reason'])
-        && abs($price - (float)$movement['price']) <= 0.01) {
-        $fallbackReason = sstr($movement['override_reason']);
-    }
-    $tariffReason = tariffOverrideReason(
-        $b, $suggestedPrice, $price, $currency, $fallbackReason);
 
     q("UPDATE movements SET status = 'closed', in_time = ?, km_in = ?, from_place = ?, to_place = ?,
-          price = ?, suggested_price = ?, override_reason = ?,
+          price = ?, suggested_price = NULL, override_reason = NULL,
           currency = ?, pay_method = ?, casino_code = ?, client_ref = ?,
-          receipt_no = ?, notes = ?, commission_rate = ?, commission_amount = ?, closed_by = ?
+          receipt_no = ?, notes = ?, commission_rate = ?, commission_amount = ?,
+          trip_type = ?, end_state = ?, beneficiary = ?, daily_value = ?,
+          closed_by = ?
        WHERE id = ?",
-      [$inTime, $kmIn, $from, $to, $price, $suggestedPrice,
-       $tariffReason === '' ? null : $tariffReason,
+      [$inTime, $kmIn, $from, $to, $price,
        $currency, $pay, $casino, $client,
-       $receipt === '' ? null : $receipt, $notes, $rate, $commission, (int)$user['id'], $id]);
+       $receipt === '' ? null : $receipt, $notes, $rate, $commission,
+       $tripType, $endState, $beneficiary === '' ? null : $beneficiary,
+       $dailyValue, (int)$user['id'], $id]);
+
+    storeMovementPaymentLines($id, $lines);
 
     if (!empty($movement['booking_id'])) {
         q("UPDATE bookings SET status = 'completed', updated_by = ?
@@ -9133,31 +9857,27 @@ function actionMovementsClose($user)
             'price' => $price, 'currency' => $currency, 'receipt' => $receipt,
             'kmOut' => (float)$movement['km_out'], 'kmIn' => $kmIn,
             'outTime' => sstr($movement['out_time']), 'inTime' => $inTime,
-            'suggestedPrice' => $suggestedPrice,
+            'tripType' => $tripType,
         ], true);
 
-    $receivableId = null;
-    if (in_array($pay, ['hotel', 'casino', 'room'], true)) {
-        if ($pay === 'casino') { $party = 'كازينو ' . $casino; }
-        elseif ($pay === 'room') { $party = (string)$branch['name']; }
-        else { $party = 'آجل فندق — ' . $branch['name']; }
-        $party = mb_substr($party, 0, 150);
-        $label = mb_substr('حركة ' . ($receipt !== '' ? $receipt : '#' . $id) . ' — ' . $to, 0, 255);
-        q("INSERT INTO receivables (movement_id, branch_id, party, party_type, amount, receivable_date, label, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'open')",
-          [$id, (int)$shift['branch_id'], $party, $pay, $price, dstr($movement['move_date']), $label]);
-        $receivableId = (int)db()->lastInsertId();
-    }
+    $receivableIds = createReceivablesForPaymentLines(
+        $id, $branch, (int)$shift['branch_id'], $lines, $receipt, $to,
+        dstr($movement['move_date']));
 
+    $typeLbl = $tripType === 'free' ? 'طلب مجاني'
+        : ($tripType === 'tourism' ? 'سياحة يومية' : 'حركة');
     audit((int)$user['id'],
-          'إغلاق حركة — سيارة ' . $car['plate'] . ' — ' . num0($price) . ' ' . $currency
+          'إغلاق ' . $typeLbl . ' — سيارة ' . $car['plate'] . ' — '
+              . num0($price) . ' ' . $currency
               . ($to !== '' ? ' — إلى ' . $to : '')
-              . tariffAuditSuffix($suggestedPrice, $price, $tariffReason),
+              . ($endState === 'outside' ? ' — إنهاء عند العميل' : '')
+              . ($tripType === 'free' ? ' — المستفيد: ' . $beneficiary : '')
+              . (count($lines) > 1 ? ' — دفع مقسم على ' . count($lines) . ' بنود' : '')
+              . ($transferredFromShiftId !== null
+                  ? ' — بعد ترحيلها من وردية مغلقة' : ''),
           'movement', $id,
-          'shift_id:' . (int)$shift['id'] . ';'
-              . ($suggestedPrice === null ? ''
-                  : 'suggested_price:' . num0($suggestedPrice) . ';')
-              . ($tariffReason === '' ? '' : 'tariff_override:1;')
+          'shift_id:' . (int)$shift['id'] . ';trip_type:' . $tripType
+              . ';end_state:' . $endState . ';'
               . (empty($movement['booking_id']) ? ''
                   : 'booking_id:' . (int)$movement['booking_id'] . ';'));
     txCommit();
@@ -9166,14 +9886,183 @@ function actionMovementsClose($user)
     if (hasPerm($user, 'trip_flags.view')) {
         foreach ($tripFlagIds as $fid) { $tripFlagIdsOut[] = (string)$fid; }
     }
+    $paymentsOut = [];
+    foreach ($lines as $line) { $paymentsOut[] = shapePaymentLine($line); }
+    $receivableIdsOut = [];
+    foreach ($receivableIds as $rid) { $receivableIdsOut[] = (string)$rid; }
     out([
         'id'               => (string)$id,
+        'shiftId'          => (string)(int)$shift['id'],
+        'tripType'         => $tripType,
+        'endState'         => $endState,
+        'price'            => num0($price),
+        'pay'              => $pay,
+        'currency'         => $currency,
+        'payments'         => $paymentsOut,
         'commissionRate'   => num0($rate),
         'commissionAmount' => num0($commission),
-        'receivableId'     => $receivableId === null ? null : (string)$receivableId,
+        'receivableId'     => empty($receivableIds) ? null : (string)$receivableIds[0],
+        'receivableIds'    => $receivableIdsOut,
         'odometerAlertId'  => $alertId === null ? null : (string)$alertId,
         'tripFlagIds'      => $tripFlagIdsOut,
-        'suggestedPrice'   => $suggestedPrice === null ? null : num0($suggestedPrice),
+        'suggestedPrice'   => null,
+    ]);
+}
+
+/** Edit the collection (price + payment lines) of a CLOSED paid
+ *  movement. Supervisor: only in his own OPEN shift. Owner: anytime,
+ *  including a closed shift — then custody is NOT rewritten; the cash
+ *  delta is recorded as a custody note on the edit history.
+ *  Receivables are re-synced from the new lines; if any receivable
+ *  already has a payment recorded the edit is blocked. */
+function actionMovementsEditCollection($user)
+{
+    requirePerm($user, 'movements.manage');
+    $b = body();
+    $id = vInt($b, ['id', 'movement_id', 'movementId'], 'الحركة', true, 1);
+    $reason = vStr($b, ['reason'], 'سبب تعديل التحصيل', true, 500);
+    $price = vNum($b, ['price'], 'السعر', true, 0, 100000000);
+    if ($price <= 0) { failValidation('السعر يجب أن يكون أكبر من صفر'); }
+
+    txBegin();
+    $movement = qOne('SELECT * FROM movements WHERE id = ? FOR UPDATE', [$id]);
+    if ($movement === null) { failNotFound('الحركة غير موجودة'); }
+    $shift = getShift((int)$movement['shift_id'], true);
+    if (!isOwner($user)) {
+        if (!isSupervisor($user) || (int)$shift['supervisor_id'] !== (int)$user['id']) {
+            failForbidden('تعديل التحصيل للمشرف صاحب الوردية أو المالك فقط');
+        }
+        if ($shift['status'] !== 'open') {
+            failConflict('الوردية مغلقة — تعديل التحصيل بعد التقفيل للمالك فقط');
+        }
+    }
+    if ($movement['status'] !== 'closed') {
+        failConflict('تعديل التحصيل يكون لحركة مقفلة فقط');
+    }
+    if (movementTripType($movement) !== 'paid') {
+        failValidation('الطلبات المجانية والسياحة اليومية ليس لها تحصيل للتعديل');
+    }
+    $branch = getBranch((int)$shift['branch_id']);
+    $car = getCar((int)$movement['car_id']);
+
+    // Old snapshot (lines or legacy synthesis).
+    $oldMap = paymentsByMovementIds([$id]);
+    $oldLines = isset($oldMap[$id]) ? $oldMap[$id] : synthesizeLegacyPayments($movement);
+    $oldSnapshot = [
+        'price' => num0($movement['price']),
+        'pay' => sstr($movement['pay_method']),
+        'currency' => sstr($movement['currency']),
+        'casinoCode' => isset($movement['casino_code']) ? $movement['casino_code'] : null,
+        'commissionRate' => isset($movement['commission_rate'])
+            ? num($movement['commission_rate']) : null,
+        'commissionAmount' => isset($movement['commission_amount'])
+            ? num($movement['commission_amount']) : null,
+        'payments' => $oldLines,
+    ];
+
+    $payFallback = vEnum($b, ['pay_method', 'pay'], 'طريقة الدفع',
+                         ['cash', 'visa', 'hotel', 'casino', 'room'], false,
+                         sstr($movement['pay_method']) !== ''
+                             ? $movement['pay_method'] : 'cash');
+    $currencyFallback = vEnum($b, ['currency'], 'العملة',
+                              ['EGP', 'USD', 'EUR'], false,
+                              sstr($movement['currency']) !== ''
+                                  ? $movement['currency'] : 'EGP');
+    $casinoFallback = vStr($b, ['casino_code', 'casino'], 'كود الكازينو',
+                           false, 20, sstr($movement['casino_code']));
+    $casinoFallback = $casinoFallback === '' ? null : strtoupper($casinoFallback);
+    $lines = parseMovementPayments($b, $price, $branch,
+                                   $payFallback, $currencyFallback, $casinoFallback);
+    $summary = movementPaymentsSummary($lines, $price, settingsValues());
+
+    // Receivables sync: block when money was already collected.
+    $existingRecv = qAll('SELECT * FROM receivables WHERE movement_id = ? FOR UPDATE', [$id]);
+    foreach ($existingRecv as $recv) {
+        $paid = (float)qVal(
+            'SELECT COALESCE(SUM(amount),0) FROM receivable_payments WHERE receivable_id = ?',
+            [(int)$recv['id']]);
+        if ($paid > 0.005 || $recv['status'] === 'paid' || $recv['status'] === 'partial') {
+            failConflict('لا يمكن تعديل التحصيل — يوجد مستحق على هذه الحركة اتحصّل منه '
+                . num0($paid) . ' جنيه بالفعل (مستحق #' . (int)$recv['id'] . ')');
+        }
+    }
+    foreach ($existingRecv as $recv) {
+        q('DELETE FROM receivable_payments WHERE receivable_id = ?', [(int)$recv['id']]);
+        q('DELETE FROM receivables WHERE id = ?', [(int)$recv['id']]);
+    }
+
+    q('UPDATE movements SET price = ?, currency = ?, pay_method = ?, casino_code = ?,
+          commission_rate = ?, commission_amount = ?, collection_edited = 1
+       WHERE id = ?',
+      [$price, $summary['currency'], $summary['pay'], $summary['casino'],
+       $summary['rate'], $summary['commission'], $id]);
+    storeMovementPaymentLines($id, $lines);
+    $receivableIds = createReceivablesForPaymentLines(
+        $id, $branch, (int)$shift['branch_id'], $lines,
+        sstr($movement['receipt_no']), sstr($movement['to_place']),
+        dstr($movement['move_date']));
+
+    $paymentsOut = [];
+    foreach ($lines as $line) { $paymentsOut[] = shapePaymentLine($line); }
+    $newSnapshot = [
+        'price' => num0($price),
+        'pay' => $summary['pay'],
+        'currency' => $summary['currency'],
+        'casinoCode' => $summary['casino'],
+        'commissionRate' => num0($summary['rate']),
+        'commissionAmount' => num0($summary['commission']),
+        'payments' => $paymentsOut,
+    ];
+
+    // Closed shift: custody stays as handed over; record the delta.
+    $custodyNote = null;
+    if ($shift['status'] !== 'open') {
+        $oldCash = cashByCurrencyFromLines($oldLines);
+        $newCash = cashByCurrencyFromLines($lines);
+        $parts = [];
+        foreach (['EGP', 'USD', 'EUR'] as $cur) {
+            $delta = round($newCash[$cur] - $oldCash[$cur], 2);
+            if ($delta != 0.0) {
+                $parts[] = $cur . ' ' . ($delta > 0 ? '+' : '') . num0($delta);
+            }
+        }
+        $custodyNote = 'تعديل بعد تقفيل الوردية — فرق عهدة: '
+            . (empty($parts) ? '0' : implode('، ', $parts));
+    }
+
+    q('INSERT INTO movement_collection_edits
+         (movement_id, edited_by, reason, old_json, new_json, custody_note)
+       VALUES (?, ?, ?, ?, ?, ?)',
+      [$id, (int)$user['id'], $reason,
+       json_encode($oldSnapshot, JSON_UNESCAPED_UNICODE),
+       json_encode($newSnapshot, JSON_UNESCAPED_UNICODE),
+       $custodyNote]);
+    $editId = (int)db()->lastInsertId();
+
+    audit((int)$user['id'],
+          'تعديل تحصيل حركة — سيارة ' . $car['plate']
+              . ' — السعر من ' . num0($movement['price'])
+              . ' إلى ' . num0($price)
+              . ' — السبب: ' . $reason
+              . ($custodyNote !== null ? ' — ' . $custodyNote : ''),
+          'movement', $id,
+          'shift_id:' . (int)$shift['id'] . ';collection_edit_id:' . $editId . ';');
+    txCommit();
+
+    $receivableIdsOut = [];
+    foreach ($receivableIds as $rid) { $receivableIdsOut[] = (string)$rid; }
+    out([
+        'id'               => (string)$id,
+        'editId'           => (string)$editId,
+        'price'            => num0($price),
+        'pay'              => $summary['pay'],
+        'currency'         => $summary['currency'],
+        'payments'         => $paymentsOut,
+        'commissionRate'   => num0($summary['rate']),
+        'commissionAmount' => num0($summary['commission']),
+        'collectionEdited' => true,
+        'custodyNote'      => $custodyNote,
+        'receivableIds'    => $receivableIdsOut,
     ]);
 }
 
@@ -9187,6 +10076,9 @@ function actionMovementsCancel($user)
     list($movement, $shift) = getMovementForOperator($user, $id);
     if ($movement['status'] !== 'open') {
         failConflict('لا يمكن إلغاء حركة ليست مفتوحة');
+    }
+    if ($shift['status'] !== 'open' && !isOwner($user)) {
+        failConflict('الوردية مغلقة — إلغاء الحركة المرحّلة للمالك أو لمشرف الوردية التالية');
     }
     $car = getCar((int)$movement['car_id']);
     q("UPDATE movements SET status = 'cancelled', cancel_reason = ?, closed_by = ?,
@@ -9449,11 +10341,11 @@ function computeReceivablesStatement($branch, $from, $to, $month)
     $branchId = (int)$branch['id'];
     $attribJoin = ' JOIN movements m ON m.id = r.movement_id'
         . ' LEFT JOIN branches cb ON r.party_type = \'casino\''
-        . ' AND cb.type = \'casino\' AND cb.code = m.casino_code';
+        . ' AND cb.type = \'casino\' AND cb.code = ' . recvCasinoExpr();
     $attribWhere = ' WHERE COALESCE(cb.id, r.branch_id) = ?';
 
     $chargeRows = qAll(
-        'SELECT r.*, m.receipt_no, m.client_ref, m.casino_code,'
+        'SELECT r.*, m.receipt_no, m.client_ref, ' . recvCasinoExpr() . ' AS casino_code,'
         . ' m.from_place, m.to_place, ob.name AS origin_branch_name,'
         . ' bk.room_no AS booking_room_no, bk.client_name AS booking_client_name'
         . ' FROM receivables r' . $attribJoin
@@ -9819,7 +10711,7 @@ function actionReceivablesPay($user)
         'SELECT COALESCE(cb.id, r.branch_id) FROM receivables r'
         . ' JOIN movements m ON m.id = r.movement_id'
         . ' LEFT JOIN branches cb ON r.party_type = \'casino\''
-        . ' AND cb.type = \'casino\' AND cb.code = m.casino_code'
+        . ' AND cb.type = \'casino\' AND cb.code = ' . recvCasinoExpr()
         . ' WHERE r.id = ?', [$id]);
     if (!canAccessBranch($user, (int)$recv['branch_id'])
         && !canAccessBranch($user, (int)$statementBranchId)) {
@@ -10214,19 +11106,12 @@ function actionSettingsUpdate($user)
             $b, ['tripFlagMaxSpeed', 'trip_flag_max_speed_kmh'],
             'أقصى سرعة متوسطة منطقية', true, 0, 400);
     }
-    // Smart tariff rates (owner-only via requireOwner above; all zero
-    // keeps the suggestion off — no invented prices).
-    $tariffFields = [
-        ['tariffBase', 'tariff_base_egp', 'التعريفة الأساسية'],
-        ['tariffPerKm', 'tariff_per_km_egp', 'سعر الكيلومتر'],
-        ['tariffPerMinute', 'tariff_per_minute_egp', 'سعر الدقيقة'],
-        ['tariffMinimum', 'tariff_minimum_egp', 'الحد الأدنى للتعريفة'],
-    ];
-    foreach ($tariffFields as $tf) {
-        if (hasInp($b, [$tf[0], $tf[1]])) {
-            $updates[$tf[1]] = vNum($b, [$tf[0], $tf[1]], $tf[2], true, 0, 100000000);
-        }
-    }
+    // Smart tariff removed: tariff fields are ignored on save
+    // (columns kept for history, never written from here).
+    $ignoredTariff = hasInp($b, ['tariffBase', 'tariff_base_egp',
+        'tariffPerKm', 'tariff_per_km_egp', 'tariffPerMinute',
+        'tariff_per_minute_egp', 'tariffMinimum', 'tariff_minimum_egp',
+        'tariffBranchMultipliers', 'tariff_branch_multipliers']);
     // Receivables aging alert (Feature 10): days, 0 = alert off.
     if (hasInp($b, ['recvAgingAlertDays', 'receivables_aging_alert_days'])) {
         $updates['receivables_aging_alert_days'] = vInt(
@@ -10269,36 +11154,11 @@ function actionSettingsUpdate($user)
             $recvThresholds[(int)$branchKey] = round($threshold, 2);
         }
     }
-    // Per-branch multipliers: {branchId: multiplier}, > 0 and <= 10,
-    // 1 = neutral. Validated against real branches before any write.
-    $multipliers = [];
-    if (hasInp($b, ['tariffBranchMultipliers', 'tariff_branch_multipliers'])) {
-        $rawMult = inp($b, ['tariffBranchMultipliers', 'tariff_branch_multipliers']);
-        if (!is_array($rawMult)) {
-            failValidation('حقل «مضاعفات تعريفة الفروع» غير صالح');
-        }
-        foreach ($rawMult as $branchKey => $multValue) {
-            if (!is_numeric($branchKey) || (int)$branchKey <= 0
-                || is_bool($multValue) || !is_numeric($multValue)) {
-                failValidation('مضاعف تعريفة فرع غير صالح');
-            }
-            $mult = (float)$multValue;
-            if (!is_finite($mult) || $mult <= 0 || $mult > 10) {
-                failValidation('مضاعف تعريفة الفرع لازم يكون أكبر من صفر وبحد أقصى 10 (1 = بدون تغيير)');
-            }
-            getBranch((int)$branchKey);
-            $multipliers[(int)$branchKey] = round($mult, 3);
-        }
-    }
-    if (empty($updates) && empty($multipliers) && empty($recvThresholds)) {
+    if (empty($updates) && empty($recvThresholds) && !$ignoredTariff) {
         failValidation('لا توجد إعدادات لتحديثها');
     }
 
     txBegin();
-    foreach ($multipliers as $branchId => $mult) {
-        q('UPDATE branches SET tariff_multiplier = ? WHERE id = ?',
-          [$mult, $branchId]);
-    }
     foreach ($recvThresholds as $branchId => $threshold) {
         q('UPDATE branches SET receivables_alert_threshold_egp = ? WHERE id = ?',
           [$threshold, $branchId]);
@@ -10323,11 +11183,6 @@ function actionSettingsUpdate($user)
               . ' — صور تقفيل الوردية ' . ($settings['shift_close_photos_required'] === '1' ? 'إجبارية' : 'اختيارية')
               . ' — حد سعر الرحلة الأدنى ' . num0($settings['trip_flag_min_price_egp']) . ' ج.م'
               . ' — أقصى سرعة منطقية ' . num0($settings['trip_flag_max_speed_kmh']) . ' كم/ساعة'
-              . ' — تعريفة ذكية: أساسي ' . num0($settings['tariff_base_egp'])
-              . ' + كم ' . num0($settings['tariff_per_km_egp'])
-              . ' + دقيقة ' . num0($settings['tariff_per_minute_egp'])
-              . '، حد أدنى ' . num0($settings['tariff_minimum_egp']) . ' ج.م'
-              . (tariffEnabled($settings) ? '' : ' (موقوفة — كلها صفر)')
               . ' — حد تنبيه تقادم المستحقات '
               . num0($settings['receivables_aging_alert_days']) . ' يوم'
               . ((int)$settings['receivables_aging_alert_days'] > 0
@@ -10336,18 +11191,12 @@ function actionSettingsUpdate($user)
               . num0($settings['maintenance_warn_km']) . ' كم / '
               . num0($settings['maintenance_warn_days']) . ' يوم',
           'settings', null,
-          'tariff_base:' . num0($settings['tariff_base_egp'])
-              . ';tariff_per_km:' . num0($settings['tariff_per_km_egp'])
-              . ';tariff_per_minute:' . num0($settings['tariff_per_minute_egp'])
-              . ';tariff_minimum:' . num0($settings['tariff_minimum_egp']) . ';'
-              . 'recv_aging_days:'
+          'recv_aging_days:'
               . num0($settings['receivables_aging_alert_days']) . ';'
               . 'maint_warn_km:'
               . num0($settings['maintenance_warn_km']) . ';'
               . 'maint_warn_days:'
               . num0($settings['maintenance_warn_days']) . ';'
-              . (empty($multipliers) ? ''
-                  : 'tariff_multipliers:' . json_encode($multipliers) . ';')
               . (empty($recvThresholds) ? ''
                   : 'recv_thresholds:' . json_encode($recvThresholds) . ';'));
     txCommit();
@@ -10360,10 +11209,10 @@ function actionSettingsUpdate($user)
         'shiftClosePhotosRequired' => $settings['shift_close_photos_required'] === '1',
         'tripFlagMinPrice' => num0($settings['trip_flag_min_price_egp']),
         'tripFlagMaxSpeed' => num0($settings['trip_flag_max_speed_kmh']),
-        'tariffBase' => num0($settings['tariff_base_egp']),
-        'tariffPerKm' => num0($settings['tariff_per_km_egp']),
-        'tariffPerMinute' => num0($settings['tariff_per_minute_egp']),
-        'tariffMinimum' => num0($settings['tariff_minimum_egp']),
+        'tariffBase' => 0,
+        'tariffPerKm' => 0,
+        'tariffPerMinute' => 0,
+        'tariffMinimum' => 0,
         'recvAgingAlertDays' => num0($settings['receivables_aging_alert_days']),
         'maintWarnKm' => num0($settings['maintenance_warn_km']),
         'maintWarnDays' => num0($settings['maintenance_warn_days']),
@@ -10889,6 +11738,7 @@ $postActions = [
     'drivers.create', 'drivers.update',
     'shifts.open', 'shifts.close', 'shifts.confirm_handover',
     'movements.create', 'movements.close', 'movements.cancel',
+    'movements.edit_collection',
     'alerts.acknowledge', 'alerts.resolve',
     'trip_flags.review', 'trip_flags.dismiss',
     'devices.approve', 'devices.block',
@@ -10927,6 +11777,7 @@ try {
     } elseif (in_array($action, $getActions, true)) {
         if ($method !== 'GET') { fail(405, 'method_not_allowed', 'طريقة الطلب غير مسموحة'); }
         $user = requireAuth();
+        ensureV18Schema();
         if ($action === 'auth.me') {
             out(['user' => userPayload($user), 'csrf' => $_SESSION['csrf']]);
         } elseif ($action === 'bootstrap') {
@@ -10972,6 +11823,7 @@ try {
         if ($csrfHeader === '' || !hash_equals((string)$_SESSION['csrf'], $csrfHeader)) {
             fail(403, 'csrf_failed', 'رمز الحماية غير صالح، حدّث الصفحة وحاول مرة أخرى');
         }
+        ensureV18Schema();
         switch ($action) {
             case 'auth.logout':            actionLogout($user); break;
             case 'auth.change_password':   actionChangePassword($user); break;
@@ -11001,6 +11853,7 @@ try {
             case 'movements.create':       actionMovementsCreate($user); break;
             case 'movements.close':        actionMovementsClose($user); break;
             case 'movements.cancel':       actionMovementsCancel($user); break;
+            case 'movements.edit_collection': actionMovementsEditCollection($user); break;
             case 'alerts.acknowledge':     actionAlertsAcknowledge($user); break;
             case 'alerts.resolve':         actionAlertsResolve($user); break;
             case 'trip_flags.review':      actionTripFlagsReview($user); break;

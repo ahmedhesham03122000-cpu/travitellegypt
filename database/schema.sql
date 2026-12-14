@@ -288,10 +288,10 @@ CREATE TABLE IF NOT EXISTS movements (
     from_place VARCHAR(255) NOT NULL DEFAULT '',
     to_place VARCHAR(255) NOT NULL DEFAULT '',
     price DECIMAL(12,2) NULL DEFAULT NULL,
-    -- Feature 7 smart tariff: estimated_km/estimated_duration_minutes are
-    -- the create-time estimate; suggested_price is computed server-side
-    -- (estimate at create, actual km_in-km_out + duration at close) and
-    -- override_reason is required when the entered EGP price differs.
+    -- Feature 7 smart tariff REMOVED (migration 18): estimated_km /
+    -- estimated_duration_minutes / suggested_price / override_reason
+    -- columns are kept for history only; api.php always reports
+    -- suggestedPrice null and never requires an override reason.
     estimated_km DECIMAL(12,1) NULL DEFAULT NULL,
     estimated_duration_minutes INT UNSIGNED NULL DEFAULT NULL,
     suggested_price DECIMAL(12,2) NULL DEFAULT NULL,
@@ -306,12 +306,30 @@ CREATE TABLE IF NOT EXISTS movements (
     cancel_reason VARCHAR(255) NULL DEFAULT NULL,
     commission_rate DECIMAL(5,2) NULL DEFAULT NULL,
     commission_amount DECIMAL(12,2) NULL DEFAULT NULL,
+    -- Migration 18 (voice notes): trip_type paid/free/tourism;
+    -- end_state returned/outside («إنهاء عند العميل» — chained orders
+    -- via parent_movement_id); carried_from_shift_id = origin shift
+    -- when an open movement is carried into the next shift;
+    -- beneficiary for free orders; daily_value for tourism daily;
+    -- collection_edited flags a post-close collection edit.
+    -- pay_method/currency above are the split-payment summary
+    -- (majority method / single-or-EGP currency); the real lines
+    -- live in movement_payments.
+    trip_type VARCHAR(20) NOT NULL DEFAULT 'paid',
+    end_state VARCHAR(20) NULL DEFAULT NULL,
+    parent_movement_id INT UNSIGNED NULL DEFAULT NULL,
+    carried_from_shift_id INT UNSIGNED NULL DEFAULT NULL,
+    beneficiary VARCHAR(255) NULL DEFAULT NULL,
+    daily_value DECIMAL(12,2) NULL DEFAULT NULL,
+    collection_edited TINYINT(1) NOT NULL DEFAULT 0,
     created_by INT UNSIGNED NOT NULL,
     closed_by INT UNSIGNED NULL DEFAULT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uq_movements_booking (booking_id),
+    KEY idx_movements_parent (parent_movement_id),
+    KEY idx_movements_trip_type (trip_type),
     KEY idx_movements_receipt_no (receipt_no),
     KEY idx_movements_shift (shift_id),
     KEY idx_movements_car (car_id),
@@ -341,7 +359,55 @@ CREATE TABLE IF NOT EXISTS movements (
         ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_movements_closed_by
         FOREIGN KEY (closed_by) REFERENCES users (id)
-        ON UPDATE CASCADE ON DELETE RESTRICT
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_movements_parent
+        FOREIGN KEY (parent_movement_id) REFERENCES movements (id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_movements_carried_from_shift
+        FOREIGN KEY (carried_from_shift_id) REFERENCES shifts (id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Migration 18: split payment lines for a closed paid movement
+-- (amounts sum to movements.price; only cash may be USD/EUR;
+-- casino lines carry their casino_code). Legacy movements without
+-- lines fall back to movements.pay_method/price/currency.
+CREATE TABLE IF NOT EXISTS movement_payments (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    movement_id INT UNSIGNED NOT NULL,
+    method VARCHAR(20) NOT NULL,
+    currency VARCHAR(3) NOT NULL DEFAULT 'EGP',
+    amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    casino_code VARCHAR(10) NULL DEFAULT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_movement_payments_movement (movement_id),
+    CONSTRAINT fk_movement_payments_movement
+        FOREIGN KEY (movement_id) REFERENCES movements (id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Migration 18: collection-edit history (price + payment lines of a
+-- closed paid movement). old_json/new_json are TEXT snapshots;
+-- custody_note records the cash delta when the shift was already
+-- closed (custody itself is never rewritten after handover).
+CREATE TABLE IF NOT EXISTS movement_collection_edits (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    movement_id INT UNSIGNED NOT NULL,
+    edited_by INT UNSIGNED NULL DEFAULT NULL,
+    reason VARCHAR(500) NOT NULL,
+    old_json TEXT NULL,
+    new_json TEXT NULL,
+    custody_note VARCHAR(500) NULL DEFAULT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_movement_collection_edits_movement (movement_id),
+    CONSTRAINT fk_movement_collection_edits_movement
+        FOREIGN KEY (movement_id) REFERENCES movements (id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_movement_collection_edits_user
+        FOREIGN KEY (edited_by) REFERENCES users (id)
+        ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS shift_expenses (
@@ -472,9 +538,13 @@ CREATE TABLE IF NOT EXISTS receivables (
     receivable_date DATE NOT NULL,
     label VARCHAR(255) NOT NULL DEFAULT '',
     status ENUM('open', 'partial', 'paid') NOT NULL DEFAULT 'open',
+    -- Migration 18: per-line casino code (split payments may create
+    -- several receivables for one movement, one per hotel/casino/
+    -- room line — hence no unique key on movement_id any more).
+    casino_code VARCHAR(10) NULL DEFAULT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uq_receivables_movement (movement_id),
+    KEY idx_receivables_movement (movement_id),
     KEY idx_receivables_branch (branch_id),
     KEY idx_receivables_status_date (status, receivable_date),
     KEY idx_receivables_party_type (party_type),
