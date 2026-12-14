@@ -495,7 +495,8 @@
       const TODAY = _ds(_nowD), YEST = _ds(new Date(Date.now() - 86400000));
       const CURS = ["EGP", "USD", "EUR"];
       const CUR_LBL = { EGP: "ج.م", USD: "$", EUR: "€" };
-      const PAY_LBL = { cash: "كاش", visa: "فيزا", hotel: "آجل فندق", casino: "آجل كازينو", room: "إضافة على الغرفة" };
+      const PAY_LBL = { cash: "نقدي", visa: "فيزا", hotel: "إضافة على الغرفة", casino: "ائتمان كازينو", room: "إضافة على الغرفة" };
+      const normPay = m => (m === "hotel" || m === "hotel_credit") ? "room" : m;
       const CASINOS = ["RHC", "LCC", "RCC", "KQC"];
       const nowT = () => { const d = new Date(); return _p2(d.getHours()) + ":" + _p2(d.getMinutes()); };
 
@@ -811,7 +812,7 @@
       const canManageShift = sh => isMyShift(sh); // إضافة حركات / إقفال / تقفيل / تعديل عمولات ومصروفات
       const visibleShifts = () => S.role === "owner" ? S.shifts.slice() : S.shifts.filter(sh => sh.supervisorId === S.account);
       /* فرع كشف المستحق (ميزة 10): الكازينو يُنسب لفرع الكازينو صاحب
-         الكود، والغرفة/آجل الفندق لفرع الفندق — الخادم يحسبه في
+         الكود، وإضافة على الغرفة لفرع الفندق — الخادم يحسبه في
          statementBranchId، وbranchId هو فرع منشأ الحركة */
       function recvBranchId(r) {
         if (r.statementBranchId) return r.statementBranchId;
@@ -937,14 +938,14 @@
       function paymentsOf(m) {
         if (m && Array.isArray(m.payments) && m.payments.length) {
           return m.payments.map(p => ({
-            method: p.method || p.pay || "cash",
+            method: normPay(p.method || p.pay || "cash"),
             currency: p.currency || "EGP",
             amount: Number(p.amount) || 0,
             casino_code: p.casino_code || p.casinoCode || p.casino || null
           }));
         }
         if (m && m.pay && m.status === "closed") {
-          return [{ method: m.pay, currency: m.currency || "EGP",
+          return [{ method: normPay(m.pay), currency: m.currency || "EGP",
             amount: Number(m.price) || 0, casino_code: m.casino || null }];
         }
         return [];
@@ -1182,12 +1183,12 @@
         let lines = (opts.initial && opts.initial.length ? opts.initial.slice()
           : [{ method: roomOnly ? "room" : "cash", currency: "EGP",
                amount: getPrice() || "", casino_code: null }])
-          .map(p => ({ method: roomOnly ? "room" : (p.method || "cash"),
+          .map(p => ({ method: roomOnly ? "room" : normPay(p.method || "cash"),
             currency: roomOnly ? "EGP" : (p.currency || "EGP"), amount: p.amount,
             casino_code: roomOnly ? null : (p.casino_code || null) }));
         if (roomOnly) lines = [lines[0]];
-        const methods = [["cash", "كاش"], ["visa", "فيزا"], ["hotel", "آجل فندق"],
-          ["casino", "آجل كازينو"], ["room", "إضافة على الغرفة"]];
+        const methods = [["cash", "نقدي"], ["visa", "فيزا"],
+          ["casino", "ائتمان كازينو"], ["room", "إضافة على الغرفة"]];
         function sum() {
           return Math.round(lines.reduce((a, p) => a + (Number(p.amount) || 0), 0) * 100) / 100;
         }
@@ -1379,7 +1380,7 @@
         openModal(modalHead("تعديل التحصيل — " + (car ? car.plate : ""),
             (drv ? drv.name + " · " : "") + (branch ? branch.name : "")) +
           '<form id="ecForm"><div class="modal-b"><div class="form-grid">' +
-          '<div class="field"><label>السعر</label><input type="number" id="ecPrice" min="0" step="any" value="' +
+          '<div class="field"><label>التحصيل</label><input type="number" id="ecPrice" min="0" step="any" value="' +
             (Number(m.price) || 0) + '" /><span class="err"></span></div>' +
           payEditorHTML("ec") +
           '<div class="field full" style="grid-column:1/-1"><label>سبب التعديل (إجباري)</label>' +
@@ -1712,7 +1713,7 @@
             const name = br && !br.missing ? br.name : g.party;
             const threshold = br && !br.missing ? (Number(br.receivablesAlertThreshold) || 0) : 0;
             if (threshold > 0 && g.balance > threshold) {
-              A.push({ sev: "red", bid: bid, scopedServerSide: true, t: "رصيد مستحقات " + name + " تجاوز الحد المضبوط", d: "المتبقي الآن " + fmt(g.balance) + " ج.م والحد الذي ضبطه المالك لهذا الفرع " + fmt(threshold) + " ج.م — راجع كشف حساب الشهر من صفحة مستحقات الآجل", when: "تنبيه رصيد" });
+              A.push({ sev: "red", bid: bid, scopedServerSide: true, t: "رصيد مستحقات " + name + " تجاوز الحد المضبوط", d: "المتبقي الآن " + fmt(g.balance) + " ج.م والحد الذي ضبطه المالك لهذا الفرع " + fmt(threshold) + " ج.م — راجع كشف حساب الشهر من صفحة المستحقات", when: "تنبيه رصيد" });
             }
             if (agingLimit > 0 && g.oldestAge > agingLimit) {
               A.push({ sev: "amber", bid: bid, scopedServerSide: true, t: "مستحقات " + name + " أقدم من حد التقادم المضبوط", d: "أقدم مستحق غير مسدد منذ " + g.oldestDate + " (" + g.oldestAge + " يوماً) والحد المضبوط " + agingLimit + " يوماً — مبلغ " + fmt(g.overAging) + " ج.م أقدم من الحد", when: "تنبيه تقادم" });
@@ -1806,7 +1807,7 @@
         { id: "fleet", title: "الأسطول الآن", group: "القائمة الرئيسية", roles: ["owner", "supervisor"], perm: "fleet.view", badge: () => { const n = S.fleet && S.fleet.summary ? S.fleet.summary.out : 0; return n ? { t: n + " بره", gold: true } : null; } },
         { id: "revenue", title: "كشف الإيراد", group: "القائمة الرئيسية", roles: ["owner", "supervisor"] },
         { id: "custody", title: "العهدة والخزنة", group: "القائمة الرئيسية", roles: ["owner", "supervisor"] },
-        { id: "receivables", title: "مستحقات الآجل", group: "القائمة الرئيسية", roles: ["owner", "supervisor"], perm: "receivables.view", badge: () => { const n = S.receivables.filter(r => recvRemaining(r) > 0 && recvAgeDays(r) > 30).length; return n ? { t: n + " متأخرة" } : null; } },
+        { id: "receivables", title: "المستحقات", group: "القائمة الرئيسية", roles: ["owner", "supervisor"], perm: "receivables.view", badge: () => { const n = S.receivables.filter(r => recvRemaining(r) > 0 && recvAgeDays(r) > 30).length; return n ? { t: n + " متأخرة" } : null; } },
         { id: "attendance", title: "الحضور والانصراف", group: "القائمة الرئيسية", roles: ["owner", "supervisor", "maintenance"], perm: "attendance.view" },
         { id: "drivers", title: "السواقين والتسويات", group: "الإدارة", roles: ["owner", "supervisor"] },
         { id: "ratings", title: "تقييمات العملاء", group: "الإدارة", roles: ["owner", "supervisor"], perm: "ratings.view", badge: () => { const n = isOwner() ? (S.lowRatingAlerts || []).length : 0; return n ? { t: n + " منخفض" } : null; } },
@@ -1958,7 +1959,7 @@
         const dueOver = myRecvs.filter(r => recvRemaining(r) > 0 && recvAgeDays(r) > 30).reduce((a, r) => a + recvRemaining(r), 0);
         const alerts = scopedAlerts();
         const fleetCars = S.cars.filter(c => c.baseStatus !== "maintenance");
-        const mixRows = [["كاش", pay.cash, "#f59e0b"], ["فيزا", pay.visa, "#5b8cff"], ["آجل فندق", pay.hotel, "#34d399"], ["آجل كازينو", pay.casino, "#e879c6"], ["إضافة على الغرفة", pay.room, "#14b8a6"]]
+        const mixRows = [["نقدي", pay.cash, "#f59e0b"], ["فيزا", pay.visa, "#5b8cff"], ["ائتمان كازينو", pay.casino, "#e879c6"], ["إضافة على الغرفة", pay.room + pay.hotel, "#14b8a6"]]
           .map(([l, v, c]) => '<div><div class="mix-row"><span>' + l + '</span><span class="num">' + money(v) + '</span></div><div class="mix-bar"><i style="width:' + (rev ? Math.round(v / rev * 100) : 0) + '%;background:' + c + '"></i></div></div>').join("");
         const branchCards = myBranches().map(b => {
           const sh = todayShifts().find(s => s.branchId === b.id);
@@ -2006,11 +2007,11 @@
         const weekChart = weekData.map(x => '<div class="bar-col"><div class="bar' + (x.today ? " today" : "") + '" style="height:' + Math.round(x.v / wmax * 100) + '%"><span class="bv num">' + fmt(x.v) + '</span></div><span class="bd">' + x.day + "</span></div>").join("");
         const donutTotal = rev || 1;
         let acc = 0;
-        const donutSegs = [["كاش", pay.cash, "#e07f13"], ["فيزا", pay.visa, "#1d6fe0"], ["آجل فندق", pay.hotel, "#0d9d6c"], ["آجل كازينو", pay.casino, "#c2519b"], ["إضافة على الغرفة", pay.room, "#0d9488"]].map(([l, v, c]) => {
+        const donutSegs = [["نقدي", pay.cash, "#e07f13"], ["فيزا", pay.visa, "#1d6fe0"], ["ائتمان كازينو", pay.casino, "#c2519b"], ["إضافة على الغرفة", pay.room + pay.hotel, "#0d9488"]].map(([l, v, c]) => {
           const frac = v / donutTotal, dash = (frac * 100).toFixed(2), off = (-acc * 100 + 25).toFixed(2); acc += frac;
           return '<circle r="15.9" cx="21" cy="21" fill="none" stroke="' + c + '" stroke-width="5.2" stroke-dasharray="' + dash + " " + (100 - dash).toFixed(2) + '" stroke-dashoffset="' + off + '"/>';
         }).join("");
-        const legend = [["كاش", pay.cash, "#e07f13"], ["فيزا", pay.visa, "#1d6fe0"], ["آجل فندق", pay.hotel, "#0d9d6c"], ["آجل كازينو", pay.casino, "#c2519b"], ["إضافة على الغرفة", pay.room, "#0d9488"]]
+        const legend = [["نقدي", pay.cash, "#e07f13"], ["فيزا", pay.visa, "#1d6fe0"], ["ائتمان كازينو", pay.casino, "#c2519b"], ["إضافة على الغرفة", pay.room + pay.hotel, "#0d9488"]]
           .map(([l, v, c]) => '<div class="li"><i style="background:' + c + '"></i>' + l + '<span class="lv num">' + money(v) + " · " + Math.round(v / donutTotal * 100) + "%</span></div>").join("");
 
         const carried = carriedMoves();
@@ -2060,13 +2061,13 @@
               '<div class="hs"><div class="t">صافي اليوم</div><div class="v num">' + fmt(net) + ' ج.م</div></div>' +
             "</div></div>" +
             '<div class="hero-side"><h4>طرق الدفع — اليوم</h4>' + mixRows +
-            '<p style="margin:2px 0 0;font-size:12px;color:#a9bcdf;font-weight:600">كاش أجنبي محصّل اليوم: ' + money(todayShifts().filter(s => !bs || bs.has(s.branchId)).reduce((a, s) => a + shiftCash(s, "USD"), 0), "USD") + " · " + money(todayShifts().filter(s => !bs || bs.has(s.branchId)).reduce((a, s) => a + shiftCash(s, "EUR"), 0), "EUR") + '</p></div>' +
+            '<p style="margin:2px 0 0;font-size:12px;color:#a9bcdf;font-weight:600">نقدي أجنبي محصّل اليوم: ' + money(todayShifts().filter(s => !bs || bs.has(s.branchId)).reduce((a, s) => a + shiftCash(s, "USD"), 0), "USD") + " · " + money(todayShifts().filter(s => !bs || bs.has(s.branchId)).reduce((a, s) => a + shiftCash(s, "EUR"), 0), "EUR") + '</p></div>' +
           "</div></div>" +
           '<div class="kpis">' +
             '<div class="kpi"><span class="ic-wrap" style="background:var(--green-bg);color:var(--green)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17l5-6 4 3 7-9"/><path d="M15 5h5v5"/></svg></span><div><div class="t">صافي اليوم</div><div class="v num">' + fmt(net) + ' <small>ج.م</small></div><div class="d up">عمولات ' + fmt(comm) + ' · مصروفات ' + fmt(exp) + "</div></div></div>" +
             '<div class="kpi"><span class="ic-wrap" style="background:#e7efff;color:#1559bd"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h11l-3-3M17 16H6l3 3"/></svg></span><div><div class="t">رحلات مكتملة اليوم</div><div class="v num">' + closedToday + ' <small>رحلة</small></div><div class="d up">و' + open.length + ' رحلات جارية الآن</div></div></div>' +
             '<div class="kpi"><span class="ic-wrap" style="background:var(--amber-bg);color:var(--amber)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16 6.6 9.5A2 2 0 0 1 8.5 8h7a2 2 0 0 1 1.9 1.5L19 16M5 16h14M5 16v4h2.5v-4M16.5 20H19v-4"/></svg></span><div><div class="t">سيارات بره الآن</div><div class="v num">' + open.length + ' <small>من أسطول ' + fleetCars.length + ' سيارات</small></div><div class="d" style="color:var(--amber)">' + (fleetCars.length - open.length) + ' متاحة الآن</div></div></div>' +
-            '<div class="kpi"><span class="ic-wrap" style="background:var(--red-bg);color:var(--red)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span><div><div class="t">مستحقات آجلة غير محصّلة</div><div class="v num">' + fmt(dueTotal) + ' <small>ج.م</small></div><div class="d down">منها ' + fmt(dueOver) + ' متأخرة أكثر من 30 يوماً</div></div></div>' +
+            '<div class="kpi"><span class="ic-wrap" style="background:var(--red-bg);color:var(--red)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span><div><div class="t">مستحقات غير محصّلة</div><div class="v num">' + fmt(dueTotal) + ' <small>ج.م</small></div><div class="d down">منها ' + fmt(dueOver) + ' متأخرة أكثر من 30 يوماً</div></div></div>' +
           "</div>" +
           carriedCard +
           (isOwner() ? '<div class="card" style="margin-top:16px"><div class="card-h"><h3>إعدادات العمولة</h3><span class="sp"></span></div><div style="padding:4px 18px 18px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end"><div class="field" style="min-width:180px"><label>عمولة السائق العامة (%)</label><input type="number" id="setCommN" min="0" step="any" value="' + S.settings.commNormal + '" /></div><div class="field" style="min-width:180px"><label>عمولة أوردرات الكازينو (%)</label><input type="number" id="setCommC" min="0" step="any" value="' + S.settings.commCasino + '" /></div><div class="field" style="min-width:200px"><label>الحد الأدنى لسعر الرحلة (ج.م) — 0 = إيقاف</label><input type="number" id="setTripMinPrice" min="0" step="any" value="' + (S.settings.tripFlagMinPrice || 0) + '" /></div><div class="field" style="min-width:200px"><label>أقصى سرعة متوسطة (كم/ساعة) — 0 = إيقاف</label><input type="number" id="setTripMaxSpeed" min="0" max="400" step="any" value="' + (S.settings.tripFlagMaxSpeed == null ? 140 : S.settings.tripFlagMaxSpeed) + '" /></div>' +
@@ -2275,7 +2276,7 @@
             '<div class="sup">مسلسل ' + sh.serial + ' · ' + sh.date + ' · المشرف: ' + esc(sh.supervisor) + "</div></div>" + statusPill + "</div>" +
             carriedHTML +
             '<div><div class="kv"><span>عهدة أول الوردية</span><b class="num">' + custodyLine(sh.custodyIn) + '</b></div>' +
-            '<div class="kv"><span>كاش محصّل (ج.م)</span><b class="num">' + money(shiftCash(sh, "EGP")) + '</b></div>' +
+            '<div class="kv"><span>نقدي محصّل (ج.م)</span><b class="num">' + money(shiftCash(sh, "EGP")) + '</b></div>' +
             '<div class="kv"><span>مصروفات تشغيل</span><b class="num">' + money(shiftExpenses(sh)) + '</b></div>' +
             (sh.status === "open"
               ? '<div class="kv"><span>العهدة الحالية المتوقعة (رصيد مرحّل)</span><b class="num" style="color:' + (custodyHasNegative(now) ? "var(--red,#c0392b)" : "var(--green)") + '">' + custodyLine(now) + '</b></div>' + custodyNegNote(now) +
@@ -2406,7 +2407,7 @@
                 open.map(m => '<div class="kv"><span>' + esc(carById(m.carId).plate) + " — " + esc(driverById(m.driverId).name) + '</span><b' + (isOverdueMove(m) ? ' style="color:var(--red)"' : "") + '>' + esc(m.to) + " · خرجت " + esc(m.outTime) + (m.carriedFromShiftId != null ? " · " + esc(ageOutText(m)) : "") + "</b></div>").join("") +
                 "</div>"
               : "") +
-            '<div class="tbl-wrap"><table style="min-width:0"><thead><tr><th>العملة</th><th>عهدة أول الوردية</th><th>+ كاش محصّل</th><th>− مصروفات / مسحوبات</th><th>= المتوقع</th><th>المعدود فعلياً</th></tr></thead><tbody>' +
+            '<div class="tbl-wrap"><table style="min-width:0"><thead><tr><th>العملة</th><th>عهدة أول الوردية</th><th>+ نقدي محصّل</th><th>− مصروفات / مسحوبات</th><th>= المتوقع</th><th>المعدود فعلياً</th></tr></thead><tbody>' +
             CURS.map(cur => {
               const ded = (cur === "EGP" ? shiftExpenses(sh) : 0) + (sh.withdrawn[cur] || 0);
               const val = saved.counted ? saved.counted[cur] : Math.max(now[cur], 0);
@@ -2622,7 +2623,7 @@
               [["all", "الكل"], ["closed", "مكتملة"], ["open", "جارية"], ["cancelled", "ملغاة"]].map(([v, l]) => '<button class="chip' + (ui.manifestStatus === v ? " on" : "") + '" data-st="' + v + '">' + l + "</button>").join("") +
             "</div>" +
             '<div class="chips" id="mfPay">' +
-              [["all", "كل الدفع"], ["cash", "كاش"], ["visa", "فيزا"], ["hotel", "آجل فندق"], ["room", "إضافة على الغرفة"], ["casino", "آجل كازينو"]].map(([v, l]) => '<button class="chip' + (ui.manifestPay === v ? " on" : "") + '" data-pay="' + v + '">' + l + "</button>").join("") +
+              [["all", "كل الدفع"], ["cash", "نقدي"], ["visa", "فيزا"], ["room", "إضافة على الغرفة"], ["casino", "ائتمان كازينو"]].map(([v, l]) => '<button class="chip' + (ui.manifestPay === v ? " on" : "") + '" data-pay="' + v + '">' + l + "</button>").join("") +
             "</div>" +
             (isOwner() ? '<div class="chips"><button class="chip' + (ui.manifestEditedOnly ? " on" : "") + '" id="mfEdited">تحصيلات معدّلة</button></div>' : "") +
             "<span class='sp'></span>" +
@@ -2783,13 +2784,13 @@
           '<div class="field"><label>بيان الرحلة — إلى</label><input id="mvTo" placeholder="مثال: مطار القاهرة — صالة 3" /><span class="err"></span></div>' +
           '<div class="field"><label>رقم الغرفة / اسم العميل</label><input id="mvClient" placeholder="مثال: غرفة 204" /></div>' +
           '<div class="field"><label>رقم الإيصال</label><input id="mvReceipt" value="' + nextReceipt() + '" /><span class="err"></span></div>' +
-          '<div class="field" id="mvPriceWrap"><label>السعر المتفق عليه (ج.م) — اختياري الآن</label><input type="number" id="mvPrice" min="0" step="any" placeholder="السعر النهائي عند الإقفال" /><span class="err"></span></div>' +
+          '<div class="field" id="mvPriceWrap"><label>التحصيل</label><input type="number" id="mvPrice" min="0" step="any" placeholder="اختياري الآن — النهائي عند الإقفال" /><span class="err"></span></div>' +
           '<div class="field" id="mvPayWrap"><label>طريقة الدفع المتوقعة</label><select id="mvPay">' +
             (isRoomOnly(branchById(sh.branchId))
               ? '<option value="room" selected>إضافة على الغرفة (قاعدة هذا الفرع)</option>'
-              : '<option value="cash_EGP">كاش جنيه</option><option value="cash_USD">كاش دولار</option>' +
-                '<option value="cash_EUR">كاش يورو</option><option value="visa">فيزا</option>' +
-                '<option value="hotel">آجل فندق</option><option value="casino">آجل كازينو</option>' +
+              : '<option value="cash_EGP">نقدي جنيه</option><option value="cash_USD">نقدي دولار</option>' +
+                '<option value="cash_EUR">نقدي يورو</option><option value="visa">فيزا</option>' +
+                '<option value="casino">ائتمان كازينو</option>' +
                 '<option value="room">إضافة على الغرفة</option>') +
             '</select></div>' +
           '<div class="field" id="mvCasinoWrap" style="display:none"><label>فرع الكازينو</label><select id="mvCasino">' +
@@ -2993,7 +2994,7 @@
               (closeHasGap ? "فرق عداد " + signedKm(closeGapDiff) + " — اكتب السبب" : "") +
               '</span><span class="err"></span></div>') +
           (isPaid
-            ? '<div class="field"><label>السعر</label><input type="number" id="cmPrice" min="0" step="any" placeholder="0" value="' + (m.price > 0 ? m.price : "") + '" /><span class="err"></span></div>' +
+            ? '<div class="field"><label>التحصيل</label><input type="number" id="cmPrice" min="0" step="any" placeholder="0" value="' + (m.price > 0 ? m.price : "") + '" /><span class="err"></span></div>' +
               (roomOnly ? '<div class="field"><label>طريقة الدفع</label><div class="ok-box">إضافة على الغرفة فقط</div></div>' : "") +
               payEditorHTML("cm")
             : '<div class="field"><label>نوع الرحلة</label><div class="ok-box">' +
@@ -3313,8 +3314,8 @@
         if (isRoomOnly(branch)) {
           return '<option value="room" selected>إضافة على الغرفة (قاعدة هذا الفرع)</option>';
         }
-        const opts = [["", "غير محددة بعد"], ["cash", "كاش"], ["visa", "فيزا"],
-          ["hotel", "آجل فندق"], ["casino", "آجل كازينو"], ["room", "إضافة على الغرفة"]];
+        const opts = [["", "غير محددة بعد"], ["cash", "نقدي"], ["visa", "فيزا"],
+          ["casino", "ائتمان كازينو"], ["room", "إضافة على الغرفة"]];
         return opts.map(([v, l]) =>
           '<option value="' + v + '"' + (selected === v ? " selected" : "") + ">" + l + "</option>").join("");
       }
@@ -4387,7 +4388,7 @@
           return "<tr><td class='num'>" + (i + 1) + "</td><td><span class='plate'>" + esc(carById(g.carId).plate) + "</span></td><td>" + esc(driverById(g.driverId).name) + "</td>" +
             "<td class='num'>" + fmt(g.kmOut) + "</td><td class='num'>" + fmt(g.kmIn) + "</td><td class='num'>" + fmt(g.kmIn - g.kmOut) + "</td>" +
             "<td class='num'>" + fmt(g.cashEGP) + "</td><td class='num'>" + fmt(g.cashUSD) + "</td><td class='num'>" + fmt(g.cashEUR) + "</td>" +
-            "<td class='num'>" + fmt(g.visa) + "</td><td class='num'>" + fmt(g.hotel) + "</td><td class='num'>" + fmt(g.room) + "</td><td class='num'>" + fmt(g.casino) + "</td>" +
+            "<td class='num'>" + fmt(g.visa) + "</td><td class='num'>" + fmt(g.room + g.hotel) + "</td><td class='num'>" + fmt(g.casino) + "</td>" +
             "<td class='num'><b>" + fmt(g.commission) + "</b>" + (g.commForeign.length ? "<div style='font-size:11px;color:var(--muted)'>" + g.commForeign.map(x => "+ " + fmt(x.v) + " " + CUR_LBL[x.cur]).join(" · ") + "</div>" : "") +
             (adj ? "<div style='font-size:11px;color:var(--amber);font-weight:700'>معدّلة: " + esc(adj.reason) + "</div>" : "") +
             (canEdit ? " <button class='mini-btn' data-act='adjust-comm' data-key='" + g.key + "'>تعديل</button>" : "") + "</td>" +
@@ -4401,8 +4402,8 @@
           '<span style="font-size:13px;font-weight:700;color:var(--muted)">' + branchById(sh.branchId).name + " · وردية " + sh.type + " · " + sh.date + " · المشرف: " + esc(sh.supervisor) + " · الحالة: " + (sh.status === "open" ? "مفتوحة (قيد التحرير)" : "مقفلة") + "</span><span class='sp'></span>" +
           '<button class="btn btn-blue" data-act="print-revenue">طباعة الكشف</button></div>' +
           (groups.length
-            ? '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr><th>م</th><th>رقم السيارة</th><th>اسم السائق</th><th>كم خروج</th><th>كم دخول</th><th>كم الوردية</th><th>كاش مصري</th><th>كاش دولار</th><th>كاش يورو</th><th>فيزا</th><th>آجل فندق</th><th>إضافة على الغرفة</th><th>آجل كازينو</th><th>العمولة</th><th>كارتة</th><th>باركينج</th><th>بنزين</th><th>أخرى</th><th>ملاحظات</th></tr></thead><tbody>' + rows + "</tbody>" +
-              '<tfoot><tr><td colspan="6">الإجمالي</td><td class="num">' + fmt(T.cashEGP) + '</td><td class="num">' + fmt(T.cashUSD) + '</td><td class="num">' + fmt(T.cashEUR) + '</td><td class="num">' + fmt(T.visa) + '</td><td class="num">' + fmt(T.hotel) + '</td><td class="num">' + fmt(T.room) + '</td><td class="num">' + fmt(T.casino) + '</td><td class="num">' + fmt(T.commission) + '</td><td class="num">' + fmt(T.tolls) + '</td><td class="num">' + fmt(T.parking) + '</td><td class="num">' + fmt(T.fuel) + '</td><td class="num">' + fmt(T.other) + '</td><td></td></tr></tfoot></table></div>' +
+            ? '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr><th>م</th><th>رقم السيارة</th><th>اسم السائق</th><th>كم خروج</th><th>كم دخول</th><th>كم الوردية</th><th>نقدي جنيه</th><th>نقدي دولار</th><th>نقدي يورو</th><th>فيزا</th><th>إضافة على الغرفة</th><th>ائتمان كازينو</th><th>العمولة</th><th>كارتة</th><th>باركينج</th><th>بنزين</th><th>أخرى</th><th>ملاحظات</th></tr></thead><tbody>' + rows + "</tbody>" +
+              '<tfoot><tr><td colspan="6">الإجمالي</td><td class="num">' + fmt(T.cashEGP) + '</td><td class="num">' + fmt(T.cashUSD) + '</td><td class="num">' + fmt(T.cashEUR) + '</td><td class="num">' + fmt(T.visa) + '</td><td class="num">' + fmt(T.room + T.hotel) + '</td><td class="num">' + fmt(T.casino) + '</td><td class="num">' + fmt(T.commission) + '</td><td class="num">' + fmt(T.tolls) + '</td><td class="num">' + fmt(T.parking) + '</td><td class="num">' + fmt(T.fuel) + '</td><td class="num">' + fmt(T.other) + '</td><td></td></tr></tfoot></table></div>' +
               '<div style="padding:16px 18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 22px">' +
                 '<div class="kv" style="border:0"><span>إجمالي الإيرادات (ج.م)</span><b class="num">' + fmt(revEGP) + '</b></div>' +
                 '<div class="kv" style="border:0"><span>إجمالي المصروفات</span><b class="num">' + fmt(totalExp) + '</b></div>' +
@@ -4438,15 +4439,15 @@
         const revEGP = shiftRevenueEGP(sh), totalExp = T.op + T.commission, net = revEGP - totalExp;
         const rows = groups.map((g, i) => "<tr><td>" + (i + 1) + "</td><td>" + esc(carById(g.carId).plate) + "</td><td>" + esc(driverById(g.driverId).name) + "</td>" +
           "<td>" + fmt(g.kmOut) + "</td><td>" + fmt(g.kmIn) + "</td><td>" + fmt(g.kmIn - g.kmOut) + "</td><td>" + fmt(g.cashEGP) + "</td><td>" + fmt(g.cashUSD) + "</td><td>" + fmt(g.cashEUR) + "</td>" +
-          "<td>" + fmt(g.visa) + "</td><td>" + fmt(g.hotel) + "</td><td>" + fmt(g.room) + "</td><td>" + fmt(g.casino) + "</td>" +
+          "<td>" + fmt(g.visa) + "</td><td>" + fmt(g.room + g.hotel) + "</td><td>" + fmt(g.casino) + "</td>" +
           "<td>" + fmt(g.commission) + "</td><td>" + fmt(g.exp.tolls) + "</td><td>" + fmt(g.exp.parking) + "</td><td>" + fmt(g.exp.fuel) + "</td><td>" + fmt(g.exp.other) + "</td><td></td></tr>").join("");
         /* صف الإجمالي: عمولة + كارتة + باركينج + بنزين + أخرى = إجمالي المصروفات */
         const totalsRow = "<tr><td colspan=\"5\">الإجمالي</td><td>" + fmt(T.kmShift) + "</td><td>" + fmt(T.cashEGP) + "</td><td>" + fmt(T.cashUSD) + "</td><td>" + fmt(T.cashEUR) + "</td>" +
-          "<td>" + fmt(T.visa) + "</td><td>" + fmt(T.hotel) + "</td><td>" + fmt(T.room) + "</td><td>" + fmt(T.casino) + "</td>" +
+          "<td>" + fmt(T.visa) + "</td><td>" + fmt(T.room + T.hotel) + "</td><td>" + fmt(T.casino) + "</td>" +
           "<td>" + fmt(T.commission) + "</td><td>" + fmt(T.tolls) + "</td><td>" + fmt(T.parking) + "</td><td>" + fmt(T.fuel) + "</td><td>" + fmt(T.other) + "</td><td></td></tr>";
         return sheetHead(sh.serial, "كشف الإيراد") +
           '<div class="meta"><span>الفرع: ' + esc(branchById(sh.branchId).name) + "</span><span>الوردية: " + sh.type + "</span><span>التاريخ: " + sh.date + "</span><span>اسم المشرف: " + esc(sh.supervisor) + "</span></div>" +
-          "<table><thead><tr><th>م</th><th>رقم السيارة</th><th>اسم السائق</th><th>كم خروج</th><th>كم دخول</th><th>كم الوردية</th><th>محصّل كاش — مصري</th><th>دولار</th><th>يورو</th><th>فيزا</th><th>آجل فندق</th><th>إضافة على الغرفة</th><th>آجل كازينو</th><th>عمولة</th><th>كارتة</th><th>باركينج</th><th>بنزين</th><th>أخرى</th><th>ملاحظات</th></tr></thead><tbody>" + rows + "</tbody><tfoot>" + totalsRow + "</tfoot></table>" +
+          "<table><thead><tr><th>م</th><th>رقم السيارة</th><th>اسم السائق</th><th>كم خروج</th><th>كم دخول</th><th>كم الوردية</th><th>نقدي جنيه</th><th>نقدي دولار</th><th>نقدي يورو</th><th>فيزا</th><th>إضافة على الغرفة</th><th>ائتمان كازينو</th><th>عمولة</th><th>كارتة</th><th>باركينج</th><th>بنزين</th><th>أخرى</th><th>ملاحظات</th></tr></thead><tbody>" + rows + "</tbody><tfoot>" + totalsRow + "</tfoot></table>" +
           '<div class="tot-box"><div>إجمالي الإيرادات<b>' + fmt(revEGP) + ' ج.م</b></div><div>إجمالي المصروفات<b>' + fmt(totalExp) + ' ج.م</b></div><div>صافي الوردية<b>' + fmt(net) + ' ج.م</b></div><div>العهدة السابقة<b>' + fmt(sh.custodyIn.EGP) + ' ج.م</b></div><div>مسحوبات للخزنة<b>' + fmt(sh.withdrawn.EGP || 0) + ' ج.م</b></div><div>الإجمالي (رصيد العهدة المرحّل)<b>' + fmt(sh.custodyIn.EGP + shiftCash(sh, "EGP") - T.op - (sh.withdrawn.EGP || 0)) + " ج.م</b></div></div>" +
           '<div class="signs"><div class="sg"><div class="line">توقيع المشرف: ' + esc(sh.supervisor) + '</div></div><div class="sg"><div class="line">توقيع المحاسب</div></div></div>';
       }
@@ -4548,9 +4549,9 @@
         };
       }
 
-      /* ============ 6) مستحقات الآجل ============ */
+      /* ============ 6) المستحقات ============ */
       /* كشف حساب شهري لكل فرع فندق/كازينو (ميزة 10): التجميع على الخادم
-         (receivables.statement) — رصيد افتتاحي + حركات آجلة مفصلة
+         (receivables.statement) — رصيد افتتاحي + حركات مستحقات مفصلة
          (تاريخ/إيصال/غرفة/عميل/مبلغ) − سدادات = رصيد ختامي، مع تقادم
          (حالي، 1-30، 31-60، أكثر من 60 يوماً). الإصدار يُسجَّل على
          الخادم بلقطة ثابتة فإعادة الطباعة مطابقة، والتعليم كمُرسل يدوي
@@ -4572,7 +4573,7 @@
         ];
         if (generated && generated.id) lines.push("رقم الكشف: " + generated.id);
         lines.push("الرصيد الافتتاحي: " + fmt(detail.openingBalance) + " ج.م");
-        lines.push("إجمالي الحركات الآجلة في الفترة: " + fmt(detail.chargesTotal) +
+        lines.push("إجمالي حركات المستحقات في الفترة: " + fmt(detail.chargesTotal) +
           " ج.م (" + detail.chargesCount + " حركة)");
         lines.push("إجمالي السدادات المستلمة في الفترة: " + fmt(detail.paymentsTotal) +
           " ج.م (" + detail.paymentsCount + " سداد)");
@@ -4581,7 +4582,7 @@
         return lines.join("\n");
       }
       function recvStmtChargesRowsHTML(detail) {
-        if (!detail.charges.length) return '<tr><td colspan="7">لا توجد حركات آجلة مسجلة في هذه الفترة</td></tr>';
+        if (!detail.charges.length) return '<tr><td colspan="7">لا توجد حركات مستحقات مسجلة في هذه الفترة</td></tr>';
         return detail.charges.map(c =>
           "<tr><td class='num'>" + esc(c.date) + "</td><td class='num'>" + esc(c.receipt || "—") +
           "</td><td>" + esc(c.room || "—") + "</td><td>" + esc(c.client || "—") +
@@ -4619,10 +4620,10 @@
           "</span>" + genMeta + "</div>" +
           '<div class="tot-box">' +
           "<div>الرصيد الافتتاحي<b>" + fmt(detail.openingBalance) + " ج.م</b></div>" +
-          "<div>حركات آجلة في الفترة<b>" + fmt(detail.chargesTotal) + " ج.م</b></div>" +
+          "<div>حركات المستحقات في الفترة<b>" + fmt(detail.chargesTotal) + " ج.م</b></div>" +
           "<div>سدادات مستلمة في الفترة<b>" + fmt(detail.paymentsTotal) + " ج.م</b></div>" +
           "<div>الرصيد الختامي المستحق<b>" + fmt(detail.closingBalance) + " ج.م</b></div></div>" +
-          "<h3>الحركات الآجلة في الفترة</h3>" +
+          "<h3>حركات المستحقات في الفترة</h3>" +
           "<table><thead><tr><th>التاريخ</th><th>رقم الإيصال</th><th>الغرفة</th><th>العميل</th><th>النوع</th><th>البيان</th><th>المبلغ · ج.م</th></tr></thead><tbody>" +
           recvStmtChargesRowsHTML(detail) + "</tbody></table>" +
           "<h3>السدادات المستلمة في الفترة</h3>" +
@@ -4783,7 +4784,7 @@
           body +=
             '<div class="kpis" style="margin-top:0;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">' +
             '<div class="kpi"><div><div class="t">الرصيد الافتتاحي (ج.م)</div><div class="v num">' + fmt(d.openingBalance) + "</div></div></div>" +
-            '<div class="kpi"><div><div class="t">حركات آجلة في الشهر (ج.م)</div><div class="v num">' + fmt(d.chargesTotal) + " <small>" + d.chargesCount + " حركة</small></div></div></div>" +
+            '<div class="kpi"><div><div class="t">حركات المستحقات في الشهر (ج.م)</div><div class="v num">' + fmt(d.chargesTotal) + " <small>" + d.chargesCount + " حركة</small></div></div></div>" +
             '<div class="kpi"><div><div class="t">سدادات مستلمة في الشهر (ج.م)</div><div class="v num">' + fmt(d.paymentsTotal) + " <small>" + d.paymentsCount + " سداد</small></div></div></div>" +
             '<div class="kpi"><div><div class="t">الرصيد الختامي المستحق (ج.م)</div><div class="v num" style="color:' + (d.closingBalance > 0 ? "var(--red)" : "var(--green)") + '">' + fmt(d.closingBalance) + "</div></div></div>" +
             "</div>" +
@@ -4800,7 +4801,7 @@
                 b[1] + ": " + fmt(v.amount) + " ج.م (" + v.count + " قيد)</span>";
             }).join("") +
             '<span style="font-weight:800">إجمالي غير المسدد: ' + fmt(d.aging.totalUnpaid) + " ج.م</span></div></div>" +
-            '<div class="sec-head"><h2>الحركات الآجلة في الشهر</h2><span class="rule"></span></div>' +
+            '<div class="sec-head"><h2>حركات المستحقات في الشهر</h2><span class="rule"></span></div>' +
             '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr><th>التاريخ</th><th>رقم الإيصال</th><th>الغرفة</th><th>العميل</th><th>النوع</th><th>البيان</th><th>المبلغ · ج.م</th></tr></thead><tbody>' +
             recvStmtChargesRowsHTML(d) + "</tbody></table></div></div>" +
             '<div class="sec-head"><h2>السدادات المستلمة في الشهر</h2><span class="rule"></span></div>' +
@@ -4853,9 +4854,9 @@
         const partyCards = Object.values(parties).sort((a, b) => recvRemaining(b) - recvRemaining(a)).map(p => {
           const rem = p.total - p.paid;
           const age = Math.floor((new Date(TODAY) - new Date(p.oldest)) / 86400000);
-          return '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3>' + esc(p.party) + '</h3><div class="sup">' + (p.type === "casino" ? "فرع كازينو" : p.type === "room" ? "حساب فندق — إضافة على الغرفة (التحصيل عن طريق ريسبشن الفندق)" : "حساب آجل فندق") + " · " + p.count + ' قيد</div></div>' +
+          return '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3>' + esc(p.party) + '</h3><div class="sup">' + (p.type === "casino" ? "فرع كازينو" : p.type === "room" ? "حساب فندق — إضافة على الغرفة (التحصيل عن طريق ريسبشن الفندق)" : "حساب فندق — إضافة على الغرفة") + " · " + p.count + ' قيد</div></div>' +
             (rem > 0 && age > 30 ? '<span class="pill red">متأخر ' + age + ' يوماً</span>' : rem > 0 ? '<span class="pill amber">مستحق</span>' : '<span class="pill green">مسدّد بالكامل</span>') + "</div>" +
-            '<div class="branch-stats"><div class="bs"><div class="v num">' + fmt(p.total) + '</div><div class="t">إجمالي الآجل · ج.م</div></div>' +
+            '<div class="branch-stats"><div class="bs"><div class="v num">' + fmt(p.total) + '</div><div class="t">إجمالي المستحقات · ج.م</div></div>' +
             '<div class="bs"><div class="v num">' + fmt(p.paid) + '</div><div class="t">محصّل · ج.م</div></div>' +
             '<div class="bs"><div class="v num" style="color:' + (rem > 0 ? "var(--red)" : "var(--green)") + '">' + fmt(rem) + '</div><div class="t">المتبقي · ج.م</div></div></div></article>';
         }).join("");
@@ -4871,7 +4872,7 @@
         }).join("");
         const totalRem = myRecvs.reduce((a, r) => a + recvRemaining(r), 0);
         $("#contentRoot").innerHTML =
-          '<h1 class="page-title">مستحقات الآجل</h1><p class="page-sub">إجمالي المتبقي الآن: <b style="color:var(--red)">' + fmt(totalRem) + ' ج.م</b></p>' +
+          '<h1 class="page-title">المستحقات</h1><p class="page-sub">إجمالي المتبقي الآن: <b style="color:var(--red)">' + fmt(totalRem) + ' ج.م</b></p>' +
           (Object.keys(parties).length ? '<div class="grid-3">' + partyCards + "</div>" : '<div class="card">' + emptyHTML(S.role === "supervisor" && !recvStmtBranches().length ? "حسابك غير مرتبط بأي فرع بعد" : "لا توجد مستحقات بعد") + "</div>") +
           recvStmtSectionHTML() +
           '<div class="sec-head"><h2>قيود المستحقات</h2><span class="rule"></span></div>' +
@@ -6353,7 +6354,7 @@ function qrSvg(text, pixelSize, label) {
           const orders = closedMoves(todayMoves()).filter(m => paymentsOf(m).some(p => p.method === "casino" && p.casino_code === code) && (!bs || bs.has(shiftById(m.shiftId).branchId)));
           const revC = orders.reduce((a, m) => a + paymentsOf(m).filter(p => p.method === "casino" && p.casino_code === code).reduce((x, p) => x + p.amount, 0), 0);
           const due = S.receivables.filter(r => r.party === "كازينو " + code && (!bs || bs.has(recvBranchId(r)) || bs.has(r.branchId))).reduce((a, r) => a + recvRemaining(r), 0);
-          return '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3 style="font-family:Changa,sans-serif;letter-spacing:1px">' + code + '</h3><div class="sup">آجل كازينو — تحديد الفرع إجباري</div></div><span class="pill blue">آجل كازينو</span></div>' +
+          return '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3 style="font-family:Changa,sans-serif;letter-spacing:1px">' + code + '</h3><div class="sup">ائتمان كازينو — تحديد الفرع إجباري</div></div><span class="pill blue">ائتمان كازينو</span></div>' +
             '<div class="branch-stats"><div class="bs"><div class="v num">' + orders.length + '</div><div class="t">أوردر اليوم</div></div><div class="bs"><div class="v num">' + fmt(revC) + '</div><div class="t">قيمة أوردرات اليوم</div></div><div class="bs"><div class="v num">' + fmt(due) + '</div><div class="t">مستحقات متبقية · ج.م</div></div></div></article>';
         }).join("");
         $("#contentRoot").innerHTML =
@@ -7030,12 +7031,12 @@ function qrSvg(text, pixelSize, label) {
       }
       function morningRevenueHTML(d) {
         const rev = d.revenue;
-        const payCells = ["cash", "visa", "hotel", "casino", "room"].map(k =>
+        const payCells = ["cash", "visa", "casino", "room"].map(k =>
           "<td class='num'>" + fmt(rev.byPay[k].amount) +
           "<div style='font-size:11px;color:var(--muted);font-weight:700'>" +
           fmt(rev.byPay[k].count) + " رحلة</div></td>").join("");
         const rows = rev.byBranch.map(b => {
-          const cells = ["cash", "visa", "hotel", "casino", "room"].map(k =>
+          const cells = ["cash", "visa", "casino", "room"].map(k =>
             "<td class='num'>" + fmt(b.byPay[k].amount) + "</td>").join("");
           let foreign = "";
           if (b.revenueUSD) foreign += " +" + fmt(b.revenueUSD) + " $";
@@ -7055,7 +7056,7 @@ function qrSvg(text, pixelSize, label) {
           esc(d.reportDate) + ')</h3><span class="pill blue">' +
           fmt(rev.tripsClosed) + " رحلة مقفلة</span></div>" +
           '<div class="tbl-wrap"><table class="wide"><thead><tr><th>الفرع</th><th>رحلات مقفلة</th>' +
-          "<th>الإيراد (ج.م)</th><th>كاش</th><th>فيزا</th><th>آجل فندق</th><th>آجل كازينو</th>" +
+          "<th>الإيراد (ج.م)</th><th>نقدي</th><th>فيزا</th><th>ائتمان كازينو</th>" +
           "<th>إضافة على الغرفة</th></tr></thead><tbody>" + rows +
           "<tr><td><b>الإجمالي</b></td><td class='num'><b>" + fmt(rev.tripsClosed) +
           "</b></td><td class='num'><b>" + fmt(rev.revenueEGP) + "</b></td>" +
@@ -7115,7 +7116,7 @@ function qrSvg(text, pixelSize, label) {
       }
       function morningReceivablesHTML(d) {
         const recv = d.receivables;
-        if (!recv.available) return morningUnavailableHTML("المستحقات الآجلة — الآن");
+        if (!recv.available) return morningUnavailableHTML("المستحقات — الآن");
         const agingRows = [
           ["حالية (اليوم)", recv.aging.current],
           ["1–30 يوماً", recv.aging.d1_30],
@@ -7140,7 +7141,7 @@ function qrSvg(text, pixelSize, label) {
             fmt(b.oldestAgeDays) + " يوماً)</td></tr>";
         }).join("");
         if (!branchRows) {
-          branchRows = '<tr><td colspan="4">لا توجد مستحقات آجلة غير محصلة الآن</td></tr>';
+          branchRows = '<tr><td colspan="4">لا توجد مستحقات غير محصلة الآن</td></tr>';
         }
         let alertNote = "";
         if (recv.thresholdAlertCount || recv.agingAlertCount) {
@@ -7149,7 +7150,7 @@ function qrSvg(text, pixelSize, label) {
             fmt(recv.agingAlertCount) + " فرع أقدم مستحق فيه تجاوز حد التقادم المضبوط.</div>";
         }
         return '<div class="card" style="margin-top:16px"><div class="card-h">' +
-          "<h3>المستحقات الآجلة — الآن</h3><span class=\"pill amber\">" +
+          "<h3>المستحقات — الآن</h3><span class=\"pill amber\">" +
           fmt(recv.totalUnpaid) + " ج.م غير محصلة</span></div>" + alertNote +
           '<div class="tbl-wrap"><table class="wide"><thead><tr><th>الجهة</th>' +
           "<th>المتبقي (ج.م)</th><th>عدد المستحقات</th><th>أقدم مستحق</th></tr></thead>" +
@@ -7160,8 +7161,7 @@ function qrSvg(text, pixelSize, label) {
           '<div style="padding:0 18px 14px;font-size:12.5px;color:var(--muted);font-weight:700">' +
           "منها أقدم من 30 يوماً: " + fmt(recv.over30Amount) + " ج.م (" +
           fmt(recv.over30Count) + " مستحق) · إضافة على الغرفة " +
-          fmt(recv.byPartyType.room.amount) + " · آجل فندق " +
-          fmt(recv.byPartyType.hotel.amount) + " · آجل كازينو " +
+          fmt(recv.byPartyType.room.amount + (recv.byPartyType.hotel ? recv.byPartyType.hotel.amount : 0)) + " · ائتمان كازينو " +
           fmt(recv.byPartyType.casino.amount) + " ج.م.</div></div>";
       }
       function morningAttendanceHTML(d) {
@@ -7407,7 +7407,7 @@ function qrSvg(text, pixelSize, label) {
           "<tr><td>" + esc(b.name) + "</td><td>" + fmt(b.tripsClosed) +
           "</td><td>" + fmt(b.revenueEGP) + "</td><td>" +
           fmt(b.byPay.cash.amount) + "</td><td>" + fmt(b.byPay.visa.amount) +
-          "</td><td>" + fmt(b.byPay.hotel.amount) + "</td><td>" +
+          "</td><td>" + 
           fmt(b.byPay.casino.amount) + "</td><td>" + fmt(b.byPay.room.amount) +
           "</td></tr>").join("");
         let custodyRows = "";
@@ -7422,7 +7422,7 @@ function qrSvg(text, pixelSize, label) {
         }
         let recvLine = "";
         if (d.receivables.available) {
-          recvLine = "<tr><td>مستحقات آجلة غير محصلة الآن</td><td>" +
+          recvLine = "<tr><td>مستحقات غير محصلة الآن</td><td>" +
             fmt(d.receivables.totalUnpaid) + " ج.م (منها " +
             fmt(d.receivables.over30Amount) + " أقدم من 30 يوماً)</td></tr>";
         }
@@ -7459,13 +7459,13 @@ function qrSvg(text, pixelSize, label) {
           "</span><span>أُنشئ: " + esc(d.generatedAt) +
           "</span><span>الإيراد من الحركات المقفلة فقط</span></div>" +
           "<table><thead><tr><th>الفرع</th><th>رحلات مقفلة</th><th>الإيراد ج.م</th>" +
-          "<th>كاش</th><th>فيزا</th><th>آجل فندق</th><th>آجل كازينو</th>" +
+          "<th>نقدي</th><th>فيزا</th><th>ائتمان كازينو</th>" +
           "<th>إضافة على الغرفة</th></tr></thead><tbody>" + branchRows +
           "<tr><td><b>الإجمالي</b></td><td><b>" + fmt(rev.tripsClosed) +
           "</b></td><td><b>" + fmt(rev.revenueEGP) + "</b></td><td><b>" +
           fmt(rev.byPay.cash.amount) + "</b></td><td><b>" +
           fmt(rev.byPay.visa.amount) + "</b></td><td><b>" +
-          fmt(rev.byPay.hotel.amount) + "</b></td><td><b>" +
+          
           fmt(rev.byPay.casino.amount) + "</b></td><td><b>" +
           fmt(rev.byPay.room.amount) + "</b></td></tr></tbody></table>" +
           '<div class="tot-box"><div>تنبيهات مفتوحة الآن<b>' +
@@ -8215,7 +8215,7 @@ function qrSvg(text, pixelSize, label) {
           '<div class="field" id="nbSupWrap"><label>المشرف المسؤول</label><div class="ok-box">يُحدَّد بربط حساب مشرف بهذا الفرع</div></div>' +
           '<div class="field" id="nbCodeWrap" style="display:none"><label>رمز الكازينو</label><input id="nbCode" placeholder="مثال: XYZ" /><span class="err"></span></div>' +
           '<div class="field" id="nbTargetWrap"><label>الهدف اليومي (ج.م)</label><input type="number" id="nbTarget" min="0" value="25000" /></div>' +
-          '<div class="field" id="nbRuleWrap"><label>قاعدة الدفع</label><select id="nbRule"><option value="room">إضافة على الغرفة فقط — التحصيل عن طريق ريسبشن الفندق</option><option value="all">كل طرق الدفع (كاش · فيزا · آجل فندق · آجل كازينو)</option></select></div>' +
+          '<div class="field" id="nbRuleWrap"><label>قاعدة الدفع</label><select id="nbRule"><option value="room">إضافة على الغرفة فقط — التحصيل عن طريق ريسبشن الفندق</option><option value="all">كل طرق الدفع (نقدي · فيزا · ائتمان كازينو · إضافة على الغرفة)</option></select></div>' +
           "</div></div>" +
           '<div class="modal-f"><button type="submit" class="btn btn-gold">إضافة الفرع</button><button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>');
         $("#nbType").onchange = e => {
@@ -8249,7 +8249,7 @@ function qrSvg(text, pixelSize, label) {
           '<div class="field"><label>خط العرض (موقع الحضور)</label><input id="ebLat" type="number" step="any" value="' + (b.latitude != null ? b.latitude : "") + '" placeholder="مثال: 30.044420" /></div>' +
           '<div class="field"><label>خط الطول (موقع الحضور)</label><input id="ebLng" type="number" step="any" value="' + (b.longitude != null ? b.longitude : "") + '" placeholder="مثال: 31.235712" /></div>' +
           '<div class="field"><label>نطاق الحضور (متر)</label><input id="ebRadius" type="number" min="10" value="' + (b.geofenceRadiusM || 200) + '" /></div>' +
-          '<div class="field"><label>قاعدة الدفع</label><select id="ebRule"><option value="room"' + (isRoomOnly(b) ? " selected" : "") + '>إضافة على الغرفة فقط — التحصيل عن طريق ريسبشن الفندق</option><option value="all"' + (!isRoomOnly(b) ? " selected" : "") + '>كل طرق الدفع (كاش · فيزا · آجل فندق · آجل كازينو)</option></select></div>' +
+          '<div class="field"><label>قاعدة الدفع</label><select id="ebRule"><option value="room"' + (isRoomOnly(b) ? " selected" : "") + '>إضافة على الغرفة فقط — التحصيل عن طريق ريسبشن الفندق</option><option value="all"' + (!isRoomOnly(b) ? " selected" : "") + '>كل طرق الدفع (نقدي · فيزا · ائتمان كازينو · إضافة على الغرفة)</option></select></div>' +
           "</div></div>" +
           '<div class="modal-f"><button type="submit" class="btn btn-gold">حفظ التعديلات</button><button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>');
         $("#ebForm").onsubmit = async e => {

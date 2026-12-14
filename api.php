@@ -1504,6 +1504,15 @@ function casinoCodesAllowed()
  *  valid casino code; a room-rule branch forces EVERY line to
  *  room/EGP (split amounts are kept, methods/currencies/casino codes
  *  are discarded) and the sum must still equal the price. */
+/** Legacy hotel-credit (hotel / hotel_credit) is the same as room
+ *  charge — normalize it everywhere so old clients/data keep working
+ *  and display as «إضافة على الغرفة». */
+function normalizePayMethod($m)
+{
+    $m = sstr($m);
+    return ($m === 'hotel' || $m === 'hotel_credit') ? 'room' : $m;
+}
+
 function parseMovementPayments($b, $price, $branch, $fallbackPay, $fallbackCurrency, $fallbackCasino)
 {
     $price = round((float)$price, 2);
@@ -1514,7 +1523,7 @@ function parseMovementPayments($b, $price, $branch, $fallbackPay, $fallbackCurre
             return [['method' => 'room', 'currency' => 'EGP',
                      'amount' => $price, 'casino_code' => null]];
         }
-        $pay = sstr($fallbackPay) !== '' ? sstr($fallbackPay) : 'cash';
+        $pay = sstr($fallbackPay) !== '' ? normalizePayMethod($fallbackPay) : 'cash';
         $currency = sstr($fallbackCurrency) !== '' ? sstr($fallbackCurrency) : 'EGP';
         if ($pay !== 'cash') { $currency = 'EGP'; }
         $casino = $fallbackCasino === null || $fallbackCasino === ''
@@ -1537,9 +1546,9 @@ function parseMovementPayments($b, $price, $branch, $fallbackPay, $fallbackCurre
     $sum = 0.0;
     foreach ($raw as $item) {
         if (!is_array($item)) { failValidation('بند دفع غير صالح'); }
-        $method = vEnum($item, ['method', 'pay_method', 'pay'], 'طريقة الدفع',
-                        ['cash', 'visa', 'hotel', 'casino', 'room'],
-                        !$roomOnly, $roomOnly ? 'room' : null);
+        $method = normalizePayMethod(vEnum($item, ['method', 'pay_method', 'pay'], 'طريقة الدفع',
+                        ['cash', 'visa', 'hotel', 'hotel_credit', 'casino', 'room'],
+                        !$roomOnly, $roomOnly ? 'room' : null));
         $amount = vNum($item, ['amount', 'value'], 'مبلغ بند الدفع', true, 0, 100000000);
         if ($amount <= 0) { failValidation('مبلغ كل بند دفع يجب أن يكون أكبر من صفر'); }
         $currency = vEnum($item, ['currency'], 'عملة بند الدفع',
@@ -1554,7 +1563,7 @@ function parseMovementPayments($b, $price, $branch, $fallbackPay, $fallbackCurre
             $currency = 'EGP';
             $casino = null;
         } elseif ($method !== 'cash' && $currency !== 'EGP') {
-            failValidation('الدفع غير النقدي بالجنيه فقط — العملات الأجنبية كاش فقط');
+            failValidation('الدفع غير النقدي بالجنيه فقط — العملات الأجنبية نقدي فقط');
         }
         if (!$roomOnly && $method === 'casino') {
             if ($casino === null) { failValidation('كود الكازينو مطلوب لبند دفع الكازينو'); }
@@ -1619,7 +1628,7 @@ function shapePaymentLine($line)
 {
     return [
         'id'         => isset($line['id']) && $line['id'] !== null ? sid($line['id']) : null,
-        'method'     => sstr($line['method']),
+        'method'     => normalizePayMethod($line['method']),
         'currency'   => sstr($line['currency']) !== '' ? sstr($line['currency']) : 'EGP',
         'amount'     => num0($line['amount']),
         'casinoCode' => isset($line['casino_code']) && $line['casino_code'] !== null
@@ -1634,7 +1643,7 @@ function synthesizeLegacyPayments($r)
     if (sstr($r['status']) !== 'closed' || movementTripType($r) !== 'paid') {
         return [];
     }
-    $pay = sstr($r['pay_method']);
+    $pay = normalizePayMethod($r['pay_method']);
     $price = isset($r['price']) && $r['price'] !== null ? (float)$r['price'] : 0.0;
     if ($pay === '' || $price <= 0) { return []; }
     return [shapePaymentLine([
@@ -1710,17 +1719,16 @@ function storeMovementPaymentLines($movementId, $lines)
     }
 }
 
-/** One receivable per hotel/casino/room payment line, at the line
+/** One receivable per casino/room payment line, at the line
  *  amount. Caller holds the transaction. Returns receivable ids. */
 function createReceivablesForPaymentLines($movementId, $branch, $branchId, $lines, $receipt, $to, $moveDate)
 {
     $ids = [];
     $hasCasinoCol = receivablesCasinoColumnExists();
     foreach ($lines as $line) {
-        if (!in_array($line['method'], ['hotel', 'casino', 'room'], true)) { continue; }
+        if (!in_array($line['method'], ['casino', 'room'], true)) { continue; }
         if ($line['method'] === 'casino') { $party = 'كازينو ' . $line['casino_code']; }
-        elseif ($line['method'] === 'room') { $party = (string)$branch['name']; }
-        else { $party = 'آجل فندق — ' . $branch['name']; }
+        else { $party = (string)$branch['name']; }
         $party = mb_substr($party, 0, 150);
         $label = mb_substr('حركة ' . ($receipt !== '' ? $receipt : '#' . (int)$movementId)
             . ' — ' . $to, 0, 255);
@@ -1834,7 +1842,7 @@ function shapeMovement($r, $withBranch = false, $includeTripFlags = false,
             && $r['estimated_duration_minutes'] !== null
             ? (int)$r['estimated_duration_minutes'] : null,
         'currency'     => sstr($r['currency']) !== '' ? sstr($r['currency']) : 'EGP',
-        'pay'          => sstr($r['pay_method']),
+        'pay'          => normalizePayMethod($r['pay_method']),
         'casino'       => sstr($r['casino_code']),
         'client'       => sstr($r['client_ref']),
         'receipt'      => sstr($r['receipt_no']),
@@ -2740,7 +2748,7 @@ function actionBootstrap($user)
                 'statementBranchId' => sid($r['statement_branch_id']),
                 'casinoCode' => sstr($r['casino_code']),
                 'party'      => sstr($r['party']),
-                'partyType'  => sstr($r['party_type']),
+                'partyType'  => normalizePayMethod($r['party_type']),
                 'amount'     => num0($r['amount']),
                 'paid'       => num0(isset($paidByRecv[(int)$r['id']]) ? $paidByRecv[(int)$r['id']] : 0),
                 'date'       => dstr($r['receivable_date']),
@@ -2902,7 +2910,7 @@ function actionReportsData($user)
         if (empty($user['branch_ids'])) {
             out(['movements' => [], 'totals' => [
                 'count' => 0, 'revenueEGP' => 0,
-                'byPay' => ['cash' => 0, 'visa' => 0, 'hotel' => 0, 'casino' => 0, 'room' => 0],
+                'byPay' => ['cash' => 0, 'visa' => 0, 'casino' => 0, 'room' => 0],
             ]]);
         }
         $where[] = 's.branch_id IN (' . inPlaceholders($user['branch_ids']) . ')';
@@ -2932,7 +2940,7 @@ function actionReportsData($user)
 
     $movements = [];
     $count = 0; $revenue = 0.0;
-    $byPay = ['cash' => 0.0, 'visa' => 0.0, 'hotel' => 0.0, 'casino' => 0.0, 'room' => 0.0];
+    $byPay = ['cash' => 0.0, 'visa' => 0.0, 'casino' => 0.0, 'room' => 0.0];
     $rowIds = [];
     foreach ($rows as $r) { $rowIds[] = (int)$r['id']; }
     $paymentsMap = paymentsByMovementIds($rowIds);
@@ -4001,7 +4009,7 @@ function actionReportsDemand($user)
 
 function morningPayKeys()
 {
-    return ['cash', 'visa', 'hotel', 'casino', 'room'];
+    return ['cash', 'visa', 'casino', 'room'];
 }
 
 function morningBlankPay()
@@ -4091,7 +4099,7 @@ function morningShareText($d)
     }
     if (!empty($d['receivables']['available'])) {
         $recv = $d['receivables'];
-        $lines[] = 'مستحقات آجلة غير محصلة الآن: '
+        $lines[] = 'مستحقات غير محصلة الآن: '
             . num0($recv['totalUnpaid']) . ' ج.م ('
             . (int)$recv['count'] . ' مستحق، منها '
             . num0($recv['over30Amount']) . ' ج.م أقدم من 30 يوماً)';
@@ -4303,7 +4311,7 @@ function actionReportsMorning($user)
             } else {
                 $byBranch[$bid]['revenueEGP'] += $amount;
                 $totals['revenueEGP'] += $amount;
-                $payKey = sstr($r['pay_method']);
+                $payKey = normalizePayMethod($r['pay_method']);
                 if (isset($payTotals[$payKey])) {
                     $payTotals[$payKey]['amount'] += $amount;
                     $payTotals[$payKey]['count'] += $count;
@@ -4492,7 +4500,6 @@ function actionReportsMorning($user)
         ];
         $byPartyType = [
             'room' => ['amount' => 0.0, 'count' => 0],
-            'hotel' => ['amount' => 0.0, 'count' => 0],
             'casino' => ['amount' => 0.0, 'count' => 0],
         ];
         $recvBranches = [];
@@ -4512,7 +4519,7 @@ function actionReportsMorning($user)
             else { $bucket = 'over60'; }
             $aging[$bucket]['amount'] += $remaining;
             $aging[$bucket]['count']++;
-            $partyType = sstr($r['party_type']);
+            $partyType = normalizePayMethod($r['party_type']);
             if (isset($byPartyType[$partyType])) {
                 $byPartyType[$partyType]['amount'] += $remaining;
                 $byPartyType[$partyType]['count']++;
@@ -4570,7 +4577,7 @@ function actionReportsMorning($user)
             ];
         }
         $partyOut = [];
-        foreach (['room', 'hotel', 'casino'] as $partyType) {
+        foreach (['room', 'casino'] as $partyType) {
             $partyOut[$partyType] = [
                 'amount' => num0($byPartyType[$partyType]['amount']),
                 'count' => (int)$byPartyType[$partyType]['count'],
@@ -4935,7 +4942,7 @@ function actionReportsMorning($user)
         'الإيراد والرحلات والحضور عن يوم التقرير المختار (الافتراضي أمس) — الإيراد من الحركات المقفلة فقط بتاريخ الحركة وفرع الوردية، والدولار واليورو منفصلان عن الجنيه لعدم وجود سعر صرف معتمد.',
         'العهدة والخزنة والمستحقات والتنبيهات المفتوحة وحجوزات اليوم والسيارات البره لقطة حالية وقت إنشاء التقرير، وليست أرقاماً تاريخية ليوم التقرير.',
         'عهدة الفرع هي المتوقعة في وردياته المفتوحة، وإن لم توجد وردية مفتوحة فهي رصيد العهدة المرحّل من آخر وردية مقفلة (الرصيد الذي يفتح الوردية التالية، وقد يكون بالسالب — وليست النقدية المعدودة فعلياً) — وفرع بلا ورديات أصلاً يظهر بلا رصيد بدل صفر مخترع. رصيد الخزنة للمالك فقط.',
-        'المستحقات هي المتبقي غير المحصل الآن، وآجل الكازينو منسوب لفرع الكازينو المطابق لكود الحركة، والتقادم محسوب حتى اليوم.',
+        'المستحقات هي المتبقي غير المحصل الآن، وائتمان الكازينو منسوب لفرع الكازينو المطابق لكود الحركة، والتقادم محسوب حتى اليوم.',
         '«بدون تسجيل حضور» يعني موظفاً نشطاً بلا تسجيل حضور ذلك اليوم — لا يوجد جدول إجازات أو عطلات في النظام، فلا يُقدَّم كغياب مؤكد.',
         'أي قسم صلاحيته مقفولة عن حسابك يظهر «غير متاح بصلاحياتك» بلا أرقام — تقرير الصباح لا يتجاوز صلاحيات العرض الخاصة بكل قسم.',
         'مشاركة واتساب رابط wa.me بنص عربي جاهز تختار فيه المستلم وترسل بنفسك — لا يُرسَل شيء تلقائياً. الترقية: عند تعاقد العميل على حساب WhatsApp Business API ببيانات اعتماد خارجية يمكن إرسال التقرير تلقائياً من الخادم بقالب معتمد.',
@@ -6991,8 +6998,9 @@ function bookingStatusAr($status)
 function bookingPayAr($pay)
 {
     $map = [
-        'cash' => 'كاش', 'visa' => 'فيزا', 'hotel' => 'آجل فندق',
-        'casino' => 'آجل كازينو', 'room' => 'إضافة على الغرفة',
+        'cash' => 'نقدي', 'visa' => 'فيزا', 'hotel' => 'إضافة على الغرفة',
+        'hotel_credit' => 'إضافة على الغرفة',
+        'casino' => 'ائتمان كازينو', 'room' => 'إضافة على الغرفة',
     ];
     return isset($map[$pay]) ? $map[$pay] : '';
 }
@@ -7042,7 +7050,7 @@ function shapeBooking($r)
         'passengers'       => $r['passengers'] === null ? null : (int)$r['passengers'],
         'notes'            => sstr($r['notes']),
         'requestedCarType' => sstr($r['requested_car_type']),
-        'expectedPay'      => sstr($r['expected_pay_method']),
+        'expectedPay'      => normalizePayMethod($r['expected_pay_method']),
         'expectedPrice'    => num($r['expected_price']),
         'estimatedKm'      => isset($r['estimated_km']) ? num($r['estimated_km']) : null,
         'status'           => sstr($r['status']),
@@ -7192,11 +7200,11 @@ function bookingFields($user, $b, $existing)
         ? vStr($b, ['requested_car_type', 'requestedCarType'], 'نوع السيارة المطلوب', false, 100, '')
         : (string)$existing['requested_car_type'];
     if ($pick(['expected_pay_method', 'expectedPay'])) {
-        $f['expected_pay_method'] = vEnum(
+        $f['expected_pay_method'] = normalizePayMethod(vEnum(
             $b, ['expected_pay_method', 'expectedPay'], 'طريقة الدفع المتوقعة',
-            ['cash', 'visa', 'hotel', 'casino', 'room'], false, null);
+            ['cash', 'visa', 'hotel', 'hotel_credit', 'casino', 'room'], false, null));
     } else {
-        $f['expected_pay_method'] = $existing['expected_pay_method'];
+        $f['expected_pay_method'] = normalizePayMethod($existing['expected_pay_method']);
     }
     if ($branch['pay_rule'] === 'room') { $f['expected_pay_method'] = 'room'; }
     if ($pick(['expected_price', 'expectedPrice'])) {
@@ -7778,7 +7786,7 @@ function actionBookingsConvert($user)
         $gapReason = requireOdometerGapReason($b, $gap, $car);
     }
     $branch = getBranch((int)$booking['branch_id']);
-    $pay = sstr($booking['expected_pay_method']);
+    $pay = normalizePayMethod($booking['expected_pay_method']);
     if ($branch['pay_rule'] === 'room') { $pay = 'room'; }
     if ($pay === '') { $pay = 'cash'; }
     $price = $booking['expected_price'] === null ? 0 : (float)$booking['expected_price'];
@@ -9129,7 +9137,7 @@ function actionQrHistory($user)
             'kmTrip'     => $kmTrip,
             'price'      => $financialHidden ? null : num($r['price']),
             'currency'    => $financialHidden ? '' : sstr($r['currency']),
-            'pay'        => $financialHidden ? '' : sstr($r['pay_method']),
+            'pay'        => $financialHidden ? '' : normalizePayMethod($r['pay_method']),
             'client'     => $financialHidden ? '' : sstr($r['client_ref']),
             'status'     => sstr($r['status']),
             'tripType'   => movementTripType($r),
@@ -10371,8 +10379,8 @@ function actionMovementsCreate($user)
     // Optional pricing fields may be supplied early; they are only finalised at close.
     $price = vNum($b, ['price'], 'السعر', false, 0, 100000000, 0);
     $currency = vEnum($b, ['currency'], 'العملة', ['EGP', 'USD', 'EUR'], false, 'EGP');
-    $pay = vEnum($b, ['pay_method', 'pay'], 'طريقة الدفع',
-                 ['cash', 'visa', 'hotel', 'casino', 'room'], false, 'cash');
+    $pay = normalizePayMethod(vEnum($b, ['pay_method', 'pay'], 'طريقة الدفع',
+                 ['cash', 'visa', 'hotel', 'hotel_credit', 'casino', 'room'], false, 'cash'));
     $casino = vStr($b, ['casino_code', 'casino'], 'كود الكازينو', false, 20, '');
     $casino = $casino === '' ? null : strtoupper($casino);
     if ($tripType !== 'paid') {
@@ -10621,9 +10629,9 @@ function actionMovementsClose($user)
     } else {
         $price = 0;
     }
-    $payFallback = sstr($movement['pay_method']) !== '' ? $movement['pay_method'] : 'cash';
-    $pay = vEnum($b, ['pay_method', 'pay'], 'طريقة الدفع',
-                 ['cash', 'visa', 'hotel', 'casino', 'room'], false, $payFallback);
+    $payFallback = sstr($movement['pay_method']) !== '' ? normalizePayMethod($movement['pay_method']) : 'cash';
+    $pay = normalizePayMethod(vEnum($b, ['pay_method', 'pay'], 'طريقة الدفع',
+                 ['cash', 'visa', 'hotel', 'hotel_credit', 'casino', 'room'], false, $payFallback));
     $currencyFallback = sstr($movement['currency']) !== '' ? $movement['currency'] : 'EGP';
     $currency = vEnum($b, ['currency'], 'العملة', ['EGP', 'USD', 'EUR'], false,
                       $currencyFallback);
@@ -10826,7 +10834,7 @@ function actionMovementsEditCollection($user)
     $oldLines = isset($oldMap[$id]) ? $oldMap[$id] : synthesizeLegacyPayments($movement);
     $oldSnapshot = [
         'price' => num0($movement['price']),
-        'pay' => sstr($movement['pay_method']),
+        'pay' => normalizePayMethod($movement['pay_method']),
         'currency' => sstr($movement['currency']),
         'casinoCode' => isset($movement['casino_code']) ? $movement['casino_code'] : null,
         'commissionRate' => isset($movement['commission_rate'])
@@ -10836,10 +10844,10 @@ function actionMovementsEditCollection($user)
         'payments' => $oldLines,
     ];
 
-    $payFallback = vEnum($b, ['pay_method', 'pay'], 'طريقة الدفع',
-                         ['cash', 'visa', 'hotel', 'casino', 'room'], false,
+    $payFallback = normalizePayMethod(vEnum($b, ['pay_method', 'pay'], 'طريقة الدفع',
+                         ['cash', 'visa', 'hotel', 'hotel_credit', 'casino', 'room'], false,
                          sstr($movement['pay_method']) !== ''
-                             ? $movement['pay_method'] : 'cash');
+                             ? normalizePayMethod($movement['pay_method']) : 'cash'));
     $currencyFallback = vEnum($b, ['currency'], 'العملة',
                               ['EGP', 'USD', 'EUR'], false,
                               sstr($movement['currency']) !== ''
@@ -11190,8 +11198,9 @@ function requireReceivablesFinancial($user, $perm)
 
 function recvPartyTypeLbl($type)
 {
-    $map = ['room' => 'إضافة على الغرفة', 'hotel' => 'آجل فندق',
-            'casino' => 'آجل كازينو'];
+    $map = ['room' => 'إضافة على الغرفة', 'hotel' => 'إضافة على الغرفة',
+            'hotel_credit' => 'إضافة على الغرفة',
+            'casino' => 'ائتمان كازينو'];
     if (isset($map[$type])) { return $map[$type]; }
     return (string)$type;
 }
@@ -11221,7 +11230,7 @@ function recvStatementShareText($detail, $generatedId)
         $lines[] = 'رقم الكشف: ' . $generatedId;
     }
     $lines[] = 'الرصيد الافتتاحي: ' . num0($detail['openingBalance']) . ' ج.م';
-    $lines[] = 'إجمالي الحركات الآجلة في الفترة: '
+    $lines[] = 'إجمالي حركات المستحقات في الفترة: '
         . num0($detail['chargesTotal']) . ' ج.م ('
         . (int)$detail['chargesCount'] . ' حركة)';
     $lines[] = 'إجمالي السدادات المستلمة في الفترة: '
@@ -11284,7 +11293,7 @@ function computeReceivablesStatement($branch, $from, $to, $month)
                 'date' => dstr($p['payment_date']),
                 'amount' => num0($p['amount']),
                 'party' => sstr($p['party']),
-                'partyType' => sstr($p['party_type']),
+                'partyType' => normalizePayMethod($p['party_type']),
                 'partyTypeLbl' => recvPartyTypeLbl($p['party_type']),
                 'receipt' => sstr($p['receipt_no']),
                 'label' => sstr($p['label']),
@@ -11316,7 +11325,7 @@ function computeReceivablesStatement($branch, $from, $to, $month)
                 'room' => sstr($r['booking_room_no']),
                 'client' => $client,
                 'party' => sstr($r['party']),
-                'partyType' => sstr($r['party_type']),
+                'partyType' => normalizePayMethod($r['party_type']),
                 'partyTypeLbl' => recvPartyTypeLbl($r['party_type']),
                 'casinoCode' => sstr($r['casino_code']),
                 'originBranchName' => sstr($r['origin_branch_name']),

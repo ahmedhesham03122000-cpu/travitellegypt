@@ -1135,7 +1135,7 @@ const detail = {
   openingBalance: 1000, chargesTotal: 2500, paymentsTotal: 700,
   closingBalance: 2800, chargesCount: 1, paymentsCount: 1,
   charges: [{ date: "2026-12-05", receipt: "R-9", room: "412",
-    client: "Guest A", partyTypeLbl: "آجل كازينو",
+    client: "Guest A", partyTypeLbl: "ائتمان كازينو",
     originBranchName: "رمسيس هيلتون", label: "حركة R-9", amount: 2500 }],
   payments: [{ date: "2026-12-20", party: "كازينو RHC", receipt: "R-9",
     amount: 700, by: "Ahmed", note: "تحويل" }],
@@ -1158,7 +1158,7 @@ console.log(JSON.stringify({
   aging: printHtml.includes("1–30 يوماً")
     && printHtml.includes("أكثر من 60 يوماً")
     && printHtml.includes("إجمالي غير المسدد"),
-  emptyHonest: recvStmtChargesRowsHTML(emptyDetail).includes("لا توجد حركات آجلة")
+  emptyHonest: recvStmtChargesRowsHTML(emptyDetail).includes("لا توجد حركات مستحقات")
     && recvStmtPaymentsRowsHTML(emptyDetail).includes("لا توجد سدادات"),
   shareLines: share.includes("رقم الكشف: 7")
     && share.includes("الرصيد الختامي المستحق: 2800 ج.م")
@@ -1430,7 +1430,7 @@ for token in ['{ id: "morning", title: "تقرير الصباح"',
               'إيراد ورحلات يوم التقرير',
               'العهدة والخزنة — الآن',
               'رصيد الخزنة يظهر للمالك فقط',
-              'المستحقات الآجلة — الآن',
+              'المستحقات — الآن',
               'الحضور يوم التقرير',
               'بدون تسجيل حضور',
               'تنبيهات مفتوحة — الآن',
@@ -1452,7 +1452,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, "");
 const emptyHTML = m => "<empty>" + m + "</empty>";
 const hasPerm = () => true;
 const money = (n, cur) => fmt(n) + " " + ({EGP: "ج.م", USD: "$", EUR: "€"}[cur] || "ج.م");
-const PAY_LBL = {cash: "كاش", visa: "فيزا", hotel: "آجل فندق", casino: "آجل كازينو", room: "إضافة على الغرفة"};
+const PAY_LBL = {cash: "نقدي", visa: "فيزا", hotel: "إضافة على الغرفة", casino: "ائتمان كازينو", room: "إضافة على الغرفة"};
 const sheetHead = (serial, title) => "<head>" + serial + " " + title + " assets/logo.svg</head>";
 const S = { role: "owner" };
 const ui = { view: "morning", morning: { date: "2026-12-08" } };
@@ -2892,6 +2892,18 @@ check('id="mvBranch"' in html and 'S.branches.filter(b => b.type !== "casino")' 
       and '$("#mvBranch").onchange' in html,
       'movement form: all branches selectable, switches to that branch open shift')
 
+
+# 13) Payment labels: نقدي not كاش, no آجل فندق option, ائتمان كازينو, التحصيل
+check('كاش' not in html and 'كاش' not in api and 'آجل' not in html and 'آجل' not in api,
+      'no كاش/آجل wording anywhere in UI or API')
+check('نقدي جنيه' in html and 'نقدي دولار' in html and 'نقدي يورو' in html
+      and 'ائتمان كازينو' in html and '<option value="hotel">' not in html.replace('<option value="hotel">فرع فندقي</option>',''),
+      'payment options: نقدي currencies + ائتمان كازينو, no hotel-credit option')
+check('function normalizePayMethod' in api and "'hotel_credit'" in api
+      and "normalizePayMethod($r['party_type'])" in api,
+      'server maps legacy hotel/hotel_credit to room charge')
+check('<label>التحصيل</label>' in html and 'السعر المتفق عليه' not in html,
+      'movement price field labelled التحصيل')
 
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)
