@@ -12601,7 +12601,14 @@ function actionAdminCleanupTestData($user)
         return $tableExists($t) ? (int)qVal("SELECT COUNT(*) FROM `$t`") : 0;
     };
     // Preflight guards: real-looking data beyond TEST inventory => abort.
-    foreach (['bookings', 'maintenance_records', 'maintenance_schedules',
+    if ($tableExists('bookings')) {
+        $realBookings = (int)qVal("SELECT COUNT(*) FROM bookings
+            WHERE client_name NOT LIKE '%TEST%' AND COALESCE(notes,'') NOT LIKE '%TEST%'");
+        if ($realBookings > 0) {
+            failConflict('التنضيف اتوقف: فيه حجوزات مش موسومة TEST');
+        }
+    }
+    foreach (['maintenance_records', 'maintenance_schedules',
               'car_attachments', 'car_violations', 'car_fuel_entries',
               'driver_settlements', 'receivable_payments',
               'receivable_statements', 'trip_ratings'] as $t) {
@@ -12651,7 +12658,7 @@ function actionAdminCleanupTestData($user)
     };
     txBegin();
     foreach (['rating_attempts', 'rating_links', 'tracking_attempts', 'tracking_links',
-              'fleet_location_pings', 'shift_close_photos', 'trip_flags',
+              'fleet_location_pings', 'bookings', 'shift_close_photos', 'trip_flags',
               'odometer_alerts', 'alerts', 'movement_collection_edits',
               'movement_payments', 'receivables', 'commission_adjustments',
               'shift_expenses', 'custody_handovers', 'safe_withdrawals'] as $t) {
