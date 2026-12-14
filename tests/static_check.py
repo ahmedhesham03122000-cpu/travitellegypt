@@ -2343,8 +2343,9 @@ for token in ['FROM rating_attempts',
               "fail(410, 'rating_revoked'",
               "fail(410, 'rating_expired'",
               "fail(404, 'rating_not_found'",
-              'أُلغي رابط التقييم هذا',
-              'انتهت صلاحية رابط التقييم']:
+              'This rating link has been cancelled',
+              'This rating link has expired',
+              'This rating link is not valid']:
     check(token in gate16, f'rating token gate security: {token}')
 facts16 = api.split('function ratingPublicFacts($link)', 1)[-1] \
     .split('\nfunction ', 1)[0]
@@ -2369,8 +2370,8 @@ submit16 = api.split('function actionRateSubmit()', 1)[-1] \
     .split('\nfunction ', 1)[0]
 check('requireAuth' not in submit16 and 'requirePerm' not in submit16,
       'rate.submit is unauthenticated (token only)')
-for token in ["vInt($b, ['stars'], 'التقييم بالنجوم', true, 1, 5)",
-              "vStr($b, ['comment'], 'التعليق', false, 1000, '')",
+for token in ["vInt($b, ['stars'], 'star rating', true, 1, 5)",
+              "vStr($b, ['comment'], 'comment', false, 1000, '')",
               'FOR UPDATE',
               "fail(409, 'rating_already_submitted'",
               'INSERT INTO trip_ratings',
@@ -2409,19 +2410,30 @@ for token in ['assets/logo.svg', 'assets/logo-white.svg',
               'assets/favicon.ico',
               'name="robots" content="noindex, nofollow"',
               'name="referrer" content="no-referrer"',
-              'تقييم رحلتك مع Travitell Egypt',
+              'Rate your trip with Travitell Egypt',
+              '<html lang="en" dir="ltr">',
+              'Rate Your Trip',
               'api.php?action=rate.view&token=',
               'api.php?action=rate.submit',
               'credentials: "omit"',
               'RATE16PAGE-BEGIN', 'RATE16PAGE-END',
               'function rateStarsHTML', 'RATE_STAR_LBLS',
-              'إزي كانت رحلتك؟',
-              'قيّمت الرحلة دي بالفعل',
-              'تم تسجيل تقييم رحلتك بنجاح',
-              'التعليق بيظهر لإدارة Travitell فقط',
-              'هذا الرابط خاص برحلتك فقط',
+              'How was your trip?',
+              'You have already rated this trip',
+              'Your trip rating has been recorded successfully',
+              'Your comment is visible to Travitell management only',
+              'This link is private to your trip',
+              'Submit rating',
+              'This link is valid until',
+              '"Excellent"',
               'maxlength="1000"']:
     check(token in rate_html, f'rate.html public page: {token}')
+check(not re.search(r'[\u0600-\u06FF]', rate_html),
+      'rate.html is fully English (zero Arabic characters)')
+for token in ['function ratingBranchNameEn', "'Ramses Hilton'",
+              "'Hilton Zamalek'", 'ratingBranchNameEn($branch',
+              'You have already rated this trip — thank you']:
+    check(token in api, f'api.php English rating page: {token}')
 for bad in ['d.price', 'd.clientPhone', 'd.roomNo', 'd.notes',
             'd.clientName', 'auth.login', 'bootstrap']:
     check(bad not in rate_html, f'rate.html never uses {bad}')
@@ -2492,7 +2504,8 @@ console.log(JSON.stringify({
   metaViews: ratingLinkMetaText({createdAt: "2026-12-09 10:00:00", expiresAt: "2026-12-16 10:00:00", viewCount: 2, lastViewedAt: null}).includes("اتفتح 2 مرة"),
   pageStars: (rateStarsHTML(3).match(/data-star=/g) || []).length === 5,
   pageStarsOn: (rateStarsHTML(3).match(/class="star on"/g) || []).length === 3,
-  pageLbl: RATE_STAR_LBLS[5] === "ممتازة" && RATE_STAR_LBLS[1] === "سيئة جداً",
+  pageLbl: RATE_STAR_LBLS[5] === "Excellent" && RATE_STAR_LBLS[1] === "Very poor",
+  pageDate: rateDateText("2026-12-21 10:00:00") === "21 December 2026",
   escWorks: rateEsc("<b>") === "&lt;b&gt;"
 }));
 """
@@ -2507,7 +2520,7 @@ if rate16_run.returncode == 0:
     rate16_out = _json16.loads(rate16_run.stdout)
     for key in ['stars5', 'stars2', 'stars0', 'avgEmpty', 'avgText',
                 'shareHasUrl', 'shareHasExpiry', 'metaViews', 'pageStars',
-                'pageStarsOn', 'pageLbl', 'escWorks']:
+                'pageStarsOn', 'pageLbl', 'pageDate', 'escWorks']:
         check(rate16_out[key] is True, f'rating node check: {key}')
 # Both deploy zips must carry the public rating page.
 import zipfile as _zip16

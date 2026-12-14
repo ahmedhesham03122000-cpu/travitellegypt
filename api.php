@@ -10118,7 +10118,8 @@ function ratingRecordFailure($ip)
 }
 
 /** Shared public token gate for rate.view / rate.submit. Returns the
- *  rating_links row or fails with an honest Arabic message. */
+ *  rating_links row or fails with an honest English message (the
+ * public rating page is fully English). */
 function ratingLinkFromToken($token)
 {
     $ip = clientIp();
@@ -10129,30 +10130,54 @@ function ratingLinkFromToken($token)
         [$ip]);
     if ($failures >= RATING_MAX_FAILURES) {
         fail(429, 'too_many_attempts',
-             'محاولات كثيرة لفتح رابط التقييم، حاول مرة أخرى بعد '
-             . RATING_WINDOW_MINUTES . ' دقيقة');
+             'Too many attempts to open this rating link — please try '
+             . 'again in ' . RATING_WINDOW_MINUTES . ' minutes');
     }
     if (!preg_match('/^[a-f0-9]{64}$/', (string)$token)) {
         ratingRecordFailure($ip);
         fail(404, 'rating_not_found',
-             'رابط التقييم غير صالح — تأكد أنك فتحت الرابط كاملاً كما وصلك');
+             'This rating link is not valid — please make sure you '
+             . 'opened the full link exactly as you received it');
     }
     $link = qOne('SELECT * FROM rating_links WHERE token_hash = ?',
                  [hash('sha256', (string)$token)]);
     if ($link === null) {
         ratingRecordFailure($ip);
         fail(404, 'rating_not_found',
-             'رابط التقييم غير صالح — تأكد أنك فتحت الرابط كاملاً كما وصلك');
+             'This rating link is not valid — please make sure you '
+             . 'opened the full link exactly as you received it');
     }
     if ($link['revoked_at'] !== null) {
         fail(410, 'rating_revoked',
-             'أُلغي رابط التقييم هذا — تواصل مع فرع Travitell لأي استفسار');
+             'This rating link has been cancelled — please contact '
+             . 'your Travitell branch if you need any help');
     }
     if (strtotime((string)$link['expires_at']) < time()) {
         fail(410, 'rating_expired',
-             'انتهت صلاحية رابط التقييم — شكراً لاستخدامك Travitell');
+             'This rating link has expired — thank you for choosing '
+             . 'Travitell');
     }
     return $link;
+}
+
+/** English branch name for the fully-English public rating page.
+ *  Known branches map by their Arabic name; Latin names pass through;
+ *  an unknown Arabic name falls back to the brand so the page never
+ *  shows Arabic text. */
+function ratingBranchNameEn($name)
+{
+    $map = [
+        'رمسيس هيلتون' => 'Ramses Hilton',
+        'هيلتون دريم' => 'Hilton Dream',
+        'هيلناند دريم' => 'Helinand Dream',
+        'هيلتون الزمالك' => 'Hilton Zamalek',
+    ];
+    $name = trim((string)$name);
+    if (isset($map[$name])) { return $map[$name]; }
+    if (preg_match('/[\x{0600}-\x{06FF}]/u', $name)) {
+        return 'Travitell Egypt';
+    }
+    return $name;
 }
 
 /** Public whitelist facts for one rating link: driver first name,
@@ -10181,7 +10206,8 @@ function ratingPublicFacts($link)
     }
     if (!$completed) {
         fail(410, 'rating_not_available',
-             'رابط التقييم غير متاح — الرحلة ليست مكتملة');
+             'This rating link is not available — the trip is not '
+             . 'completed yet');
     }
     $driver = qOne('SELECT name FROM drivers WHERE id = ?',
                    [(int)$link['driver_id']]);
@@ -10200,7 +10226,7 @@ function ratingPublicFacts($link)
         'driverFirstName' => $driver === null
             ? '' : trackingDriverFirstName($driver['name']),
         'tripDate'        => $tripDate,
-        'branchName'      => (string)$branch['name'],
+        'branchName'      => ratingBranchNameEn($branch['name']),
         'expiresAt'       => (string)$link['expires_at'],
         'alreadyRated'    => $existing !== null,
         'submittedStars'  => $existing === null ? null : (int)$existing['stars'],
@@ -10223,10 +10249,10 @@ function actionRateView()
 function actionRateSubmit()
 {
     $b = body();
-    $token = trim(vStr($b, ['token'], 'رابط التقييم', false, 128, ''));
+    $token = trim(vStr($b, ['token'], 'rating link', false, 128, ''));
     $link = ratingLinkFromToken($token);
-    $stars = vInt($b, ['stars'], 'التقييم بالنجوم', true, 1, 5);
-    $comment = trim(vStr($b, ['comment'], 'التعليق', false, 1000, ''));
+    $stars = vInt($b, ['stars'], 'star rating', true, 1, 5);
+    $comment = trim(vStr($b, ['comment'], 'comment', false, 1000, ''));
 
     txBegin();
     // Re-lock the link inside the transaction so a double submit (or a
@@ -10236,16 +10262,19 @@ function actionRateSubmit()
                    [(int)$link['id']]);
     if ($locked === null || $locked['revoked_at'] !== null) {
         fail(410, 'rating_revoked',
-             'أُلغي رابط التقييم هذا — تواصل مع فرع Travitell لأي استفسار');
+             'This rating link has been cancelled — please contact '
+             . 'your Travitell branch if you need any help');
     }
     if (strtotime((string)$locked['expires_at']) < time()) {
         fail(410, 'rating_expired',
-             'انتهت صلاحية رابط التقييم — شكراً لاستخدامك Travitell');
+             'This rating link has expired — thank you for choosing '
+             . 'Travitell');
     }
     $facts = ratingPublicFacts($locked);
     if ($facts['alreadyRated']) {
         fail(409, 'rating_already_submitted',
-             'قيّمت الرحلة دي بالفعل — شكراً، كل رحلة لها تقييم واحد فقط');
+             'You have already rated this trip — thank you, each trip '
+             . 'can be rated only once');
     }
     q('INSERT INTO trip_ratings
          (rating_link_id, booking_id, movement_id, branch_id, driver_id,

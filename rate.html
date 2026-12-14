@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -9,7 +9,7 @@
     <link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48 64x64" />
     <link rel="icon" type="image/png" sizes="512x512" href="assets/favicon.png" />
     <link rel="apple-touch-icon" href="assets/favicon.png" />
-    <title>Travitell Egypt — قيّم رحلتك</title>
+    <title>Travitell Egypt — Rate Your Trip</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Changa:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -49,7 +49,7 @@
       .kv{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid var(--line-2);font-size:14.5px}
       .kv:last-child{border-bottom:0}
       .kv span{color:var(--muted);font-weight:700;flex:none}
-      .kv b{font-weight:800;text-align:left}
+      .kv b{font-weight:800;text-align:right}
       .stars{display:flex;justify-content:center;gap:6px;margin:18px 0 6px;direction:ltr}
       .star{border:0;background:none;cursor:pointer;font-size:44px;line-height:1;padding:4px 2px;color:var(--line);font-family:inherit;min-width:52px;min-height:52px}
       .star.on{color:var(--gold-2)}
@@ -77,33 +77,37 @@
         <source media="(prefers-color-scheme: dark)" srcset="assets/logo-white.svg" />
         <img class="logo" src="assets/logo.svg" alt="Travitell Egypt" width="260" height="138" />
       </picture>
-      <p class="sub">تقييم رحلتك مع Travitell Egypt</p>
+      <p class="sub">Rate your trip with Travitell Egypt</p>
       <section class="card" id="rateCard" aria-live="polite">
-        <div class="loading">جارٍ تحميل رابط التقييم…</div>
+        <div class="loading">Loading your rating link…</div>
       </section>
-      <p class="foot" id="rateFoot">هذا الرابط خاص برحلتك فقط — لا تشاركه مع أي شخص آخر.</p>
+      <p class="foot" id="rateFoot">This link is private to your trip — please do not share it with anyone else.</p>
     </main>
     <script>
       "use strict";
-      /* صفحة تقييم العميل العامة (ميزة 16): بدون تسجيل دخول، بالتوكن
-         فقط. الخادم يرجّع قائمة بيضاء صارمة (اسم السائق الأول، تاريخ
-         الرحلة، الفرع) — لا سعر ولا هاتف ولا غرفة ولا ملاحظات داخلية.
-         التقييم مرة واحدة لكل رحلة والرابط صالح 7 أيام من إنشائه. */
+      /* Public client rating page (Feature 16): no login, token only.
+   The server returns a strict whitelist (driver first name, trip
+   date, branch) — no price, phone, room or internal notes.
+   One rating per trip; the link is valid for 7 days. */
       /* RATE16PAGE-BEGIN */
       const rateEsc = s => String(s == null ? "" : s).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
-      const RATE_STAR_LBLS = ["", "سيئة جداً", "سيئة", "مقبولة", "جيدة", "ممتازة"];
+      const RATE_STAR_LBLS = ["", "Very poor", "Poor", "Fair", "Good", "Excellent"];
       function rateStarsHTML(selected) {
-        let html = '<div class="stars" role="radiogroup" aria-label="التقييم بالنجوم">';
+        let html = '<div class="stars" role="radiogroup" aria-label="Star rating">';
         for (let n = 1; n <= 5; n++) {
           html += '<button type="button" class="star' + (n <= selected ? " on" : "") +
             '" data-star="' + n + '" role="radio" aria-checked="' + (n === selected) +
-            '" aria-label="' + n + ' من 5 — ' + RATE_STAR_LBLS[n] + '">★</button>';
+            '" aria-label="' + n + ' of 5 — ' + RATE_STAR_LBLS[n] + '">★</button>';
         }
         return html + "</div>";
       }
       function rateDateText(at) {
         if (!at) return "—";
-        return String(at).slice(0, 10);
+        const m = String(at).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (!m) return String(at).slice(0, 10);
+        const months = ["January", "February", "March", "April", "May", "June",
+          "July", "August", "September", "October", "November", "December"];
+        return Number(m[3]) + " " + months[Number(m[2]) - 1] + " " + m[1];
       }
       /* RATE16PAGE-END */
 
@@ -115,55 +119,55 @@
       function renderError(message, canRetry) {
         card.innerHTML = '<div class="err-box">' + rateEsc(message) + "</div>" +
           (canRetry
-            ? '<div class="row"><button class="btn btn-ghost" id="rateRetry" type="button">حاول مرة أخرى</button></div>'
+            ? '<div class="row"><button class="btn btn-ghost" id="rateRetry" type="button">Try again</button></div>'
             : "");
         const btn = document.getElementById("rateRetry");
         if (btn) btn.onclick = () => loadRate();
       }
 
       function tripFactsHTML(d) {
-        return '<div class="kv"><span>السائق</span><b>' +
+        return '<div class="kv"><span>Driver</span><b>' +
           rateEsc(d.driverFirstName || "—") + "</b></div>" +
-          '<div class="kv"><span>تاريخ الرحلة</span><b>' +
+          '<div class="kv"><span>Trip date</span><b>' +
           rateEsc(rateDateText(d.tripDate)) + "</b></div>" +
-          '<div class="kv"><span>الفرع</span><b>' +
+          '<div class="kv"><span>Branch</span><b>' +
           rateEsc(d.branchName || "—") + "</b></div>";
       }
 
       function renderThanks(stars) {
         card.innerHTML =
-          '<div class="head"><div class="lbl">شكراً لتقييمك</div>' +
-          '<div class="hint">تقييمك وصلنا وبيساعدنا نحسّن خدمتنا</div></div>' +
+          '<div class="head"><div class="lbl">Thank you for your rating</div>' +
+          '<div class="hint">We have received your rating — it helps us improve our service</div></div>' +
           rateStarsHTML(stars) +
           '<div class="stars-lbl">' + rateEsc(RATE_STAR_LBLS[stars] || "") +
-          " — " + stars + " من 5</div>" +
-          '<div class="ok-box" style="margin-top:14px">تم تسجيل تقييم رحلتك بنجاح — شكراً لاستخدامك Travitell Egypt.</div>';
+          " — " + stars + " of 5</div>" +
+          '<div class="ok-box" style="margin-top:14px">Your trip rating has been recorded successfully — thank you for choosing Travitell Egypt.</div>';
       }
 
       function renderRate(d) {
         if (d.alreadyRated) {
           card.innerHTML =
-            '<div class="head"><div class="lbl">قيّمت الرحلة دي بالفعل</div>' +
-            '<div class="hint">كل رحلة لها تقييم واحد فقط — شكراً لمشاركتك</div></div>' +
+            '<div class="head"><div class="lbl">You have already rated this trip</div>' +
+            '<div class="hint">Each trip can be rated only once — thank you for your feedback</div></div>' +
             tripFactsHTML(d) +
             (d.submittedStars ? rateStarsHTML(d.submittedStars) +
               '<div class="stars-lbl">' + rateEsc(RATE_STAR_LBLS[d.submittedStars] || "") +
-              " — " + d.submittedStars + " من 5</div>" : "");
+              " — " + d.submittedStars + " of 5</div>" : "");
           return;
         }
         card.innerHTML =
-          '<div class="head"><div class="lbl">إزي كانت رحلتك؟</div>' +
-          '<div class="hint">قيّم رحلتك من نجمة لخمس نجوم — رأيك بيفرق معانا</div></div>' +
+          '<div class="head"><div class="lbl">How was your trip?</div>' +
+          '<div class="hint">Rate your trip from one to five stars — your opinion matters to us</div></div>' +
           tripFactsHTML(d) +
           rateStarsHTML(selectedStars) +
           '<div class="stars-lbl" id="rateStarsLbl">' +
-          (selectedStars ? rateEsc(RATE_STAR_LBLS[selectedStars]) + " — " + selectedStars + " من 5" : "اختر عدد النجوم") +
+          (selectedStars ? rateEsc(RATE_STAR_LBLS[selectedStars]) + " — " + selectedStars + " of 5" : "Select the number of stars") +
           "</div>" +
-          '<div class="field"><label for="rateComment">تعليقك (اختياري)</label>' +
-          '<textarea id="rateComment" maxlength="1000" placeholder="اكتب أي ملاحظة عن الرحلة أو السائق…"></textarea>' +
-          '<span class="hint">التعليق بيظهر لإدارة Travitell فقط.</span></div>' +
+          '<div class="field"><label for="rateComment">Your comment (optional)</label>' +
+          '<textarea id="rateComment" maxlength="1000" placeholder="Write any feedback about your trip or driver…"></textarea>' +
+          '<span class="hint">Your comment is visible to Travitell management only.</span></div>' +
           '<div class="row"><button class="btn btn-gold" id="rateSubmit" type="button"' +
-          (selectedStars ? "" : " disabled") + '>إرسال التقييم</button></div>';
+          (selectedStars ? "" : " disabled") + '>Submit rating</button></div>';
         card.querySelectorAll("[data-star]").forEach(btn => {
           btn.onclick = () => {
             const comment = document.getElementById("rateComment").value;
@@ -174,8 +178,8 @@
         });
         document.getElementById("rateSubmit").onclick = () => submitRate(d);
         document.getElementById("rateFoot").innerHTML =
-          "هذا الرابط خاص برحلتك فقط — لا تشاركه مع أي شخص آخر." +
-          (d.expiresAt ? "<br />الرابط صالح حتى " + rateEsc(rateDateText(d.expiresAt)) + "." : "");
+          "This link is private to your trip — please do not share it with anyone else." +
+          (d.expiresAt ? "<br />This link is valid until " + rateEsc(rateDateText(d.expiresAt)) + "." : "");
       }
 
       async function submitRate(d) {
@@ -183,7 +187,7 @@
         submitting = true;
         const btn = document.getElementById("rateSubmit");
         btn.disabled = true;
-        btn.textContent = "جارٍ إرسال التقييم…";
+        btn.textContent = "Submitting your rating…";
         try {
           const res = await fetch("api.php?action=rate.submit", {
             method: "POST",
@@ -199,7 +203,7 @@
           let j = null;
           try { j = await res.json(); } catch (e) { /* non-JSON */ }
           if (!res.ok || !j || j.ok !== true) {
-            const msg = (j && j.message) || "تعذّر إرسال التقييم — حاول مرة أخرى";
+            const msg = (j && j.message) || "Could not submit your rating — please try again";
             if (res.status === 409) {
               renderError(msg, false);
             } else if (res.status === 410 || res.status === 404) {
@@ -213,13 +217,13 @@
           renderThanks(j.data.stars);
         } catch (e) {
           submitting = false;
-          renderError("تعذّر الاتصال بالخادم — تأكد من الإنترنت وحاول مرة أخرى", true);
+          renderError("Could not connect to the server — please check your connection and try again", true);
         }
       }
 
       async function loadRate() {
         if (!token) {
-          renderError("رابط التقييم ناقص — افتح الرابط كاملاً كما وصلك من Travitell.", false);
+          renderError("This rating link is incomplete — please open the full link exactly as you received it from Travitell.", false);
           return;
         }
         try {
@@ -228,13 +232,13 @@
           let j = null;
           try { j = await res.json(); } catch (e) { /* non-JSON */ }
           if (!res.ok || !j || j.ok !== true) {
-            const msg = (j && j.message) || "تعذّر تحميل رابط التقييم — حاول مرة أخرى";
+            const msg = (j && j.message) || "Could not load this rating link — please try again";
             renderError(msg, res.status !== 410 && res.status !== 404);
             return;
           }
           renderRate(j.data);
         } catch (e) {
-          renderError("تعذّر الاتصال بالخادم — تأكد من الإنترنت وحاول مرة أخرى", true);
+          renderError("Could not connect to the server — please check your connection and try again", true);
         }
       }
 
