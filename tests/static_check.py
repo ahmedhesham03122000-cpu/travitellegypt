@@ -582,7 +582,7 @@ for token in ['function bookingStatusAr', 'function bookingPayAr',
               "'booking_conflict'", 'force_conflict', 'conflict_override_reason',
               'لازم تكتب سبب تجاوز تعارض التعيين',
               'السيارة في الصيانة ولا يمكن تعيينها لحجز',
-              'السيارة لا تتبع فرع الحجز', 'السائق لا يتبع فرع الحجز',
+              'السائق لا يتبع فرع الحجز',
               "'in_progress' => []", 'لم يحضر العميل',
               'https://wa.me/', 'rawurlencode($message)',
               'حجز جديد — Travitell Egypt', 'موعد الاستلام: ',
@@ -2873,6 +2873,24 @@ check('id="mvPay"' in html and 'طريقة الدفع المتوقعة' in html
       'movement-open form has expected payment selector incl cash currencies + casino')
 check('(m.pay || "cash")' in html and 'casino_code: m.casino || null' in html,
       'close form prefills expected payment method from movement')
+
+
+# 12) Cars registered for ALL branches (home branch = info only)
+check('السيارة لا تتبع فرع الوردية' not in api
+      and 'السيارة لا تتبع فرع الحجز' not in api
+      and 'Cars serve all branches' in api,
+      'no car-branch restriction in movements/bookings/expenses')
+check("qAll('SELECT * FROM cars ORDER BY id')" in api
+      and 'return !empty($user[\'branch_ids\']);' in api,
+      'bootstrap + canAccessCar fleet-wide for supervisors')
+check('const cars = S.cars.slice();' in html
+      and 'العربية متاحة لكل الفروع' in html,
+      'movement form offers every car; car form says all branches')
+
+
+check('id="mvBranch"' in html and 'S.branches.filter(b => b.type !== "casino")' in html
+      and '$("#mvBranch").onchange' in html,
+      'movement form: all branches selectable, switches to that branch open shift')
 
 
 print('\n%d failures' % len(fails))

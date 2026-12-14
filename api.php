@@ -657,11 +657,13 @@ function requireBranchAccess($user, $branchId)
     }
 }
 
-/** Car scoping: maintenance may see/maintain every car; supervisor own branches. */
+/** Cars are registered for ALL branches (Ahmed 2026-12-14): the home
+ *  branch is information only, never a restriction. Any supervisor
+ *  linked to at least one branch may use/see every car. */
 function canAccessCar($user, $car)
 {
     if (isOwner($user) || isMaintenance($user)) { return true; }
-    return in_array((int)$car['branch_id'], $user['branch_ids'], true);
+    return !empty($user['branch_ids']);
 }
 
 function userPayload($user)
@@ -2272,11 +2274,8 @@ function actionBootstrap($user)
 
     /* cars (no revenue/financial fields, safe for maintenance) */
     $cars = [];
-    $carRows = !$canCars ? [] : (($owner || $maint)
-        ? qAll('SELECT * FROM cars ORDER BY id')
-        : (empty($myBranches) ? [] : qAll(
-            'SELECT * FROM cars WHERE branch_id IN (' . inPlaceholders($myBranches) . ') ORDER BY id',
-            $myBranches)));
+    // Cars belong to every branch: every viewer with cars.view sees all.
+    $carRows = !$canCars ? [] : qAll('SELECT * FROM cars ORDER BY id');
     // Live car state (migration 19): one open movement per car is
     // enforced at create/convert; a car whose latest movement ended
     // at the customer is still out until the chained order returns.
@@ -7394,9 +7393,7 @@ function validateBookingCarDriver($booking, $carId, $driverId)
     $driver = null;
     if ($carId !== null) {
         $car = getCar($carId);
-        if ((int)$car['branch_id'] !== (int)$booking['branch_id']) {
-            failValidation('السيارة لا تتبع فرع الحجز');
-        }
+        // Cars serve all branches — no branch restriction on assignment.
         if ((int)$car['is_active'] !== 1) { failValidation('السيارة موقوفة'); }
         if ($car['base_status'] === 'maintenance') {
             failConflict('السيارة في الصيانة ولا يمكن تعيينها لحجز');
@@ -7567,8 +7564,7 @@ function actionBookingsAvailability($user)
     $nearTerm = (int)$nearTerm === 1;
 
     $cars = [];
-    foreach (qAll('SELECT * FROM cars WHERE branch_id = ? AND is_active = 1 ORDER BY id',
-                  [$branchId]) as $r) {
+    foreach (qAll('SELECT * FROM cars WHERE is_active = 1 ORDER BY id') as $r) {
         $cid = (int)$r['id'];
         $reason = '';
         $free = true;
@@ -10292,9 +10288,7 @@ function actionMovementsCreate($user)
     $driver = qOne('SELECT * FROM drivers WHERE id = ? FOR UPDATE', [$driverId]);
     if ($driver === null) { failNotFound('السائق غير موجود'); }
 
-    if ((int)$car['branch_id'] !== (int)$shift['branch_id']) {
-        failValidation('السيارة لا تتبع فرع الوردية');
-    }
+    // Cars serve all branches; drivers stay branch-bound.
     if ((int)$driver['branch_id'] !== (int)$shift['branch_id']) {
         failValidation('السائق لا يتبع فرع الوردية');
     }
@@ -11033,9 +11027,9 @@ function validateCarDriverInShiftBranch($shift, $carId, $driverId)
 {
     $car = getCar($carId);
     $driver = getDriver($driverId);
-    if ((int)$car['branch_id'] !== (int)$shift['branch_id']
-        || (int)$driver['branch_id'] !== (int)$shift['branch_id']) {
-        failValidation('السيارة أو السائق لا يتبع فرع الوردية');
+    // Cars serve all branches; drivers stay branch-bound.
+    if ((int)$driver['branch_id'] !== (int)$shift['branch_id']) {
+        failValidation('السائق لا يتبع فرع الوردية');
     }
     return [$car, $driver];
 }

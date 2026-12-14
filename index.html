@@ -1957,7 +1957,7 @@
         const dueTotal = myRecvs.reduce((a, r) => a + recvRemaining(r), 0);
         const dueOver = myRecvs.filter(r => recvRemaining(r) > 0 && recvAgeDays(r) > 30).reduce((a, r) => a + recvRemaining(r), 0);
         const alerts = scopedAlerts();
-        const fleetCars = S.cars.filter(c => c.baseStatus !== "maintenance" && (!bs || bs.has(c.branchId)));
+        const fleetCars = S.cars.filter(c => c.baseStatus !== "maintenance");
         const mixRows = [["كاش", pay.cash, "#f59e0b"], ["فيزا", pay.visa, "#5b8cff"], ["آجل فندق", pay.hotel, "#34d399"], ["آجل كازينو", pay.casino, "#e879c6"], ["إضافة على الغرفة", pay.room, "#14b8a6"]]
           .map(([l, v, c]) => '<div><div class="mix-row"><span>' + l + '</span><span class="num">' + money(v) + '</span></div><div class="mix-bar"><i style="width:' + (rev ? Math.round(v / rev * 100) : 0) + '%;background:' + c + '"></i></div></div>').join("");
         const branchCards = myBranches().map(b => {
@@ -2729,7 +2729,7 @@
         }
         if (!sh || sh.status !== "open") { toast("اختر وردية مفتوحة أولاً من قائمة الورديات", true); return; }
         if (!canManageShift(sh)) { toast("إضافة الحركات على هذه الوردية من صلاحية مشرفها المسؤول (" + sh.supervisor + ") أو المالك فقط", true); return; }
-        const cars = S.cars.filter(c => c.branchId === sh.branchId);
+        const cars = S.cars.slice(); // cars are available in every branch
         const drivers = S.drivers.filter(d => d.branchId === sh.branchId);
         if (parent) {
           const pc = carById(parent.carId), pd = driverById(parent.driverId);
@@ -2737,11 +2737,15 @@
           if (pd && !drivers.some(d => d.id === pd.id)) drivers.unshift(pd);
         }
         if (!cars.length || !drivers.length) {
-          openModal(modalHead("لا يمكن إضافة حركة بعد") + '<div class="modal-b"><div class="warn-box">' + (!cars.length ? "لا توجد سيارات مسجلة في هذا الفرع بعد — أضف سيارة من صفحة «العربيات والصيانة» أولاً. " : "") + (!drivers.length ? "لا يوجد سواقون مسجلون في هذا الفرع بعد — أضف سائقاً من صفحة «السواقين والتسويات» أولاً." : "") + '</div></div><div class="modal-f"><button class="btn btn-ghost" onclick="closeModal()">حسناً</button></div>');
+          openModal(modalHead("لا يمكن إضافة حركة بعد") + '<div class="modal-b"><div class="warn-box">' + (!cars.length ? "لا توجد سيارات مسجلة بعد — أضف سيارة من صفحة «العربيات والصيانة» أولاً. " : "") + (!drivers.length ? "لا يوجد سواقون مسجلون في هذا الفرع بعد — أضف سائقاً من صفحة «السواقين والتسويات» أولاً." : "") + '</div></div><div class="modal-f"><button class="btn btn-ghost" onclick="closeModal()">حسناً</button></div>');
           return;
         }
         openModal(modalHead((parent ? "أوردر جديد من بره — " : "حركة جديدة — ") + branchById(sh.branchId).name + " · وردية " + sh.type) +
           '<form id="mvForm"><div class="modal-b"><div class="form-grid">' +
+          '<div class="field"><label>الفرع</label><select id="mvBranch">' +
+            S.branches.filter(b => b.type !== "casino").map(b =>
+              '<option value="' + b.id + '"' + (b.id === sh.branchId ? " selected" : "") + ">" +
+              esc(b.name) + "</option>").join("") + '</select></div>' +
           (isRoomOnly(branchById(sh.branchId)) ? '<div class="warn-box full" style="grid-column:1/-1;display:block">إضافة على الغرفة فقط</div>' : "") +
           '<div class="field"><label>نوع الرحلة</label><select id="mvTripType">' +
             '<option value="paid">عادية</option><option value="free">فري إداري</option>' +
@@ -2795,6 +2799,19 @@
           "</div></div>" +
           '<div class="modal-f"><button type="submit" class="btn btn-gold" id="mvSave">تسجيل الخروج</button><button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>');
         const carSel = $("#mvCar"), kmInp = $("#mvKmOut"), hint = $("#kmHint");
+        $("#mvBranch").onchange = () => {
+          const bid = $("#mvBranch").value;
+          if (bid === sh.branchId) return;
+          const target = S.shifts.filter(x => x.branchId === bid && x.status === "open" && canManageShift(x))
+            .sort((a, b) => (a.date + a.serial) < (b.date + b.serial) ? 1 : -1)[0];
+          if (!target) {
+            toast("لا توجد وردية مفتوحة في " + branchById(bid).name + " — افتح وردية هناك أولاً", true);
+            $("#mvBranch").value = sh.branchId;
+            return;
+          }
+          ui.manifestShift = target.id;
+          addMoveModal(parent);
+        };
         const updTripType = () => {
           const t = $("#mvTripType").value;
           $("#mvBeneficiaryWrap").style.display = t === "free" ? "" : "none";
@@ -5215,7 +5232,7 @@ function qrSvg(text, pixelSize, label) {
       function qrEntity(kind, id) { return kind === "car" ? carById(id) : driverById(id); }
       function qrInScope(kind, obj) {
         if (isOwner()) return true;
-        if (kind === "car" && S.role === "maintenance") return true;
+        if (kind === "car") return true; // cars belong to all branches
         return inMyScope(obj.branchId);
       }
       function qrBranchName(obj) {
@@ -6005,7 +6022,7 @@ function qrSvg(text, pixelSize, label) {
         const isMaint = S.role === "maintenance";
         const canViewMaint = hasPerm("maintenance.view");
         const canManageMaint = hasPerm("maintenance.manage");
-        const visCars = isMaint ? S.cars : S.cars.filter(c => inMyScope(c.branchId));
+        const visCars = S.cars; // cars belong to all branches
         let body = "";
         if (tab === "cars") {
           const rows = visCars.map(c => {
@@ -6142,7 +6159,7 @@ function qrSvg(text, pixelSize, label) {
       function maintCarPool() {
         return S.role === "maintenance" || isOwner()
           ? S.cars
-          : S.cars.filter(c => inMyScope(c.branchId));
+          : S.cars;
       }
       function maintenanceModal(carId, scheduleId) {
         if (!hasPerm("maintenance.manage")) {
@@ -6665,7 +6682,7 @@ function qrSvg(text, pixelSize, label) {
             '<div class="field"><label>من تاريخ</label><input type="date" class="inline-inp" id="rpFrom" value="' + f.from + '" /></div>' +
             '<div class="field"><label>إلى تاريخ</label><input type="date" class="inline-inp" id="rpTo" value="' + f.to + '" /></div>' +
             '<div class="field"><label>الفرع</label><select class="inline-sel" id="rpBranch"><option value="all">' + (S.role === "supervisor" ? "كل فروعي" : "كل الفروع") + '</option>' + myBranches().map(b => '<option value="' + b.id + '"' + (f.branchId === b.id ? " selected" : "") + ">" + esc(b.name) + "</option>").join("") + "</select></div>" +
-            '<div class="field"><label>السيارة</label><select class="inline-sel" id="rpCar"><option value="all">كل السيارات</option>' + S.cars.filter(c => inMyScope(c.branchId)).map(c => '<option value="' + c.id + '"' + (f.carId === c.id ? " selected" : "") + ">" + esc(c.plate) + "</option>").join("") + "</select></div>" +
+            '<div class="field"><label>السيارة</label><select class="inline-sel" id="rpCar"><option value="all">كل السيارات</option>' + S.cars.map(c => '<option value="' + c.id + '"' + (f.carId === c.id ? " selected" : "") + ">" + esc(c.plate) + "</option>").join("") + "</select></div>" +
             '<div class="field"><label>السائق</label><select class="inline-sel" id="rpDriver"><option value="all">كل السائقين</option>' + S.drivers.filter(d => inMyScope(d.branchId)).map(d => '<option value="' + d.id + '"' + (f.driverId === d.id ? " selected" : "") + ">" + esc(d.name) + "</option>").join("") + "</select></div>" +
             (isOwner() ? '<div class="field"><label>التحصيل</label><button class="chip' + (f.editedOnly ? " on" : "") + '" id="rpEdited" type="button">تحصيلات معدّلة</button></div>' : "") +
             '<span class="sp"></span>' + (hasPerm("reports.view") && S.role !== "maintenance" ? '<button class="btn btn-ghost" data-goto="profitability">الربحية</button><button class="btn btn-ghost" data-goto="demand">توقع الطلب</button><button class="btn btn-ghost" data-goto="morning">تقرير الصباح</button>' : "") + '<button class="btn btn-blue" data-act="export-report">تصدير النتائج CSV</button>' +
@@ -7765,7 +7782,7 @@ function qrSvg(text, pixelSize, label) {
           '<form id="carForm"><div class="modal-b"><div class="form-grid">' +
           '<div class="field"><label>رقم اللوحة</label><input id="ncPlate" placeholder="مثال: ١٢٣٤ أ ب" /><span class="err"></span></div>' +
           '<div class="field"><label>الموديل</label><input id="ncModel" placeholder="مثال: مرسيدس E200" /><span class="err"></span></div>' +
-          '<div class="field"><label>الفرع</label><select id="ncBranch">' + myBranches().map(b => '<option value="' + b.id + '">' + esc(b.name) + "</option>").join("") + "</select></div>" +
+          '<div class="field"><label>الفرع الأساسي — العربية متاحة لكل الفروع</label><select id="ncBranch">' + myBranches().map(b => '<option value="' + b.id + '">' + esc(b.name) + "</option>").join("") + "</select></div>" +
           '<div class="field"><label>قراءة العداد الحالية (كم)</label><input type="number" id="ncOdo" min="0" /></div>' +
           '<div class="field"><label>آخر صيانة دورية عند (كم)</label><input type="number" id="ncService" min="0" /></div>' +
           '<div class="field"><label>صيانة دورية كل (كم)</label><input type="number" id="ncEvery" min="0" value="10000" /></div>' +
