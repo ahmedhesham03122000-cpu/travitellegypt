@@ -2860,5 +2860,20 @@ check('cleanup_test_data:' in _cl and 'audit(' in _cl,
       'cleanup writes audit entry with deleted counts')
 
 
+# 11) Movement-open: departure time + expected payment method
+check('toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })' not in html
+      and '_p2(d.getHours())' in html,
+      'nowT sends 24h Latin HH:MM, not Arabic-Indic ar-EG time')
+_vt = api[api.index('function vTime'):api.index('function vIdList')]
+check("'١'=>'1'" in _vt and "$ampm = 'PM'" in _vt and 'sprintf' in _vt,
+      'vTime normalises Arabic-Indic digits and ص/م markers')
+check('id="mvPay"' in html and 'طريقة الدفع المتوقعة' in html
+      and 'cash_USD' in html and 'id="mvCasino"' in html
+      and 'pay_method: tripType === "paid"' in html,
+      'movement-open form has expected payment selector incl cash currencies + casino')
+check('(m.pay || "cash")' in html and 'casino_code: m.casino || null' in html,
+      'close form prefills expected payment method from movement')
+
+
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)

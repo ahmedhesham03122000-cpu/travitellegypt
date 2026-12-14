@@ -497,7 +497,7 @@
       const CUR_LBL = { EGP: "ج.م", USD: "$", EUR: "€" };
       const PAY_LBL = { cash: "كاش", visa: "فيزا", hotel: "آجل فندق", casino: "آجل كازينو", room: "إضافة على الغرفة" };
       const CASINOS = ["RHC", "LCC", "RCC", "KQC"];
-      const nowT = () => new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+      const nowT = () => { const d = new Date(); return _p2(d.getHours()) + ":" + _p2(d.getMinutes()); };
 
       /* ---------------- البيانات (مصدر واحد) ---------------- */
       const S = {
@@ -2780,6 +2780,16 @@
           '<div class="field"><label>رقم الغرفة / اسم العميل</label><input id="mvClient" placeholder="مثال: غرفة 204" /></div>' +
           '<div class="field"><label>رقم الإيصال</label><input id="mvReceipt" value="' + nextReceipt() + '" /><span class="err"></span></div>' +
           '<div class="field" id="mvPriceWrap"><label>السعر المتفق عليه (ج.م) — اختياري الآن</label><input type="number" id="mvPrice" min="0" step="any" placeholder="السعر النهائي عند الإقفال" /><span class="err"></span></div>' +
+          '<div class="field" id="mvPayWrap"><label>طريقة الدفع المتوقعة</label><select id="mvPay">' +
+            (isRoomOnly(branchById(sh.branchId))
+              ? '<option value="room" selected>إضافة على الغرفة (قاعدة هذا الفرع)</option>'
+              : '<option value="cash_EGP">كاش جنيه</option><option value="cash_USD">كاش دولار</option>' +
+                '<option value="cash_EUR">كاش يورو</option><option value="visa">فيزا</option>' +
+                '<option value="hotel">آجل فندق</option><option value="casino">آجل كازينو</option>' +
+                '<option value="room">إضافة على الغرفة</option>') +
+            '</select></div>' +
+          '<div class="field" id="mvCasinoWrap" style="display:none"><label>فرع الكازينو</label><select id="mvCasino">' +
+            CASINOS.map(c => '<option value="' + c + '">' + c + '</option>').join("") + '</select></div>' +
           '<div class="field full"><label>ملاحظات</label><input id="mvNotes" placeholder="اختياري" /></div>' +
           '<div class="warn-box full" id="mvTourDupWarn" style="grid-column:1/-1;display:none"></div>' +
           "</div></div>" +
@@ -2792,6 +2802,8 @@
           $("#mvTourCloseWrap").style.display = t === "tourism" ? "" : "none";
           $("#mvInTimeWrap").style.display = t === "tourism" && $("#mvCloseImmediately").checked ? "" : "none";
           $("#mvPriceWrap").style.display = t === "paid" ? "" : "none";
+          $("#mvPayWrap").style.display = t === "paid" ? "" : "none";
+          $("#mvCasinoWrap").style.display = t === "paid" && $("#mvPay").value === "casino" ? "" : "none";
         };
         let tourDupConfirmed = false;
         const tourDuplicate = () => {
@@ -2823,6 +2835,7 @@
           tourDupConfirmed = false; updTripType(); updTourDup();
         };
         $("#mvCloseImmediately").onchange = updTripType;
+        $("#mvPay").onchange = updTripType;
         updTripType();
         const updGap = () => {
           const car = carById(carSel.value);
@@ -2888,6 +2901,11 @@
               notes: $("#mvNotes").value.trim(),
               expected_return_at: $("#mvExpectedReturn").value || "",
               price: mvPrice, trip_type: tripType,
+              pay_method: tripType === "paid" ? $("#mvPay").value.split("_")[0] : null,
+              currency: tripType === "paid" && $("#mvPay").value.indexOf("cash_") === 0
+                ? $("#mvPay").value.split("_")[1] : "EGP",
+              casino_code: tripType === "paid" && $("#mvPay").value === "casino"
+                ? $("#mvCasino").value : null,
               beneficiary: tripType === "free" ? beneficiary : null,
               daily_value: tripType === "tourism" ? dailyValue : null,
               parent_movement_id: parent ? parent.id : null,
@@ -2972,8 +2990,8 @@
         const editor = isPaid ? bindPayEditor("cm", { roomOnly: roomOnly,
           saveBtnId: "cmSave", requirePositivePrice: true,
           initial: paymentsOf(m).length ? paymentsOf(m)
-            : [{ method: roomOnly ? "room" : "cash", currency: m.currency || "EGP",
-                 amount: m.price > 0 ? m.price : "", casino_code: null }],
+            : [{ method: roomOnly ? "room" : (m.pay || "cash"), currency: m.currency || "EGP",
+                 amount: m.price > 0 ? m.price : "", casino_code: m.casino || null }],
           getPrice: () => Number(priceInp.value) || 0 }) : null;
         const upd = () => {
           const km = Number(kmInp.value) || 0;

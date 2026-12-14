@@ -394,10 +394,31 @@ function vTime($b, $keys, $label, $required = false, $default = null)
         return $default;
     }
     $v = trim((string)$v);
-    if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $v)) {
+    // Accept what real browsers/locales send: Arabic-Indic digits
+    // (١٠:٢٤ م from ar-EG toLocaleTimeString), ص/م or AM/PM markers,
+    // single-digit hours, and full datetime values (Y-m-dTH:i[:s] or
+    // 'Y-m-d H:i[:s]') — extract and normalise to 24h HH:MM.
+    $v = strtr($v, ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+                    '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
+                    '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4',
+                    '۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9']);
+    $ampm = null;
+    if (preg_match('/(ص|AM|A\.M\.)\s*$/iu', $v)) { $ampm = 'AM'; }
+    if (preg_match('/(م|PM|P\.M\.)\s*$/iu', $v)) { $ampm = 'PM'; }
+    $v = trim(preg_replace('/(ص|م|AM|PM|A\.M\.|P\.M\.)\s*$/iu', '', $v));
+    if (preg_match('/(T|\s)(\d{1,2}:\d{2}(:\d{2})?)$/', $v, $dm)) {
+        $v = $dm[2];
+    }
+    if (!preg_match('/^(\d{1,2}):([0-5]\d)(:[0-5]\d)?$/', $v, $tm)) {
         failValidation('وقت «' . $label . '» غير صالح');
     }
-    return substr($v, 0, 5);
+    $hour = (int)$tm[1];
+    if ($ampm === 'PM' && $hour < 12) { $hour += 12; }
+    if ($ampm === 'AM' && $hour === 12) { $hour = 0; }
+    if ($hour > 23) {
+        failValidation('وقت «' . $label . '» غير صالح');
+    }
+    return sprintf('%02d:%s', $hour, $tm[2]);
 }
 
 /** Array of positive int ids from branch_ids / branchIds style fields. */
