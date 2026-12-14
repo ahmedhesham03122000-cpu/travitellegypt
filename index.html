@@ -55,10 +55,6 @@
       }
       .side-scroll{overflow-y:auto;flex:1;display:flex;flex-direction:column;scrollbar-width:thin}
       .brand{padding:18px 18px 10px;display:flex;flex-direction:column;gap:5px}
-      .brand-mark{display:flex;align-items:center;gap:10px}
-      .brand-plane{width:42px;height:42px;border-radius:12px;flex:none;background:linear-gradient(135deg,var(--gold-2),var(--gold));display:grid;place-items:center;color:#fff;box-shadow:0 6px 16px rgba(224,127,19,.4)}
-      .brand-name{font-family:"Changa",sans-serif;font-weight:800;font-size:22px;line-height:1;color:#fff}
-      .brand-name b{color:var(--gold-2)}
       .brand-sub{font-size:11.5px;color:#8fa5c9;font-weight:600}
       .brand-logo{width:186px;max-width:100%;height:auto;display:block}
       .login-logo{display:block;width:min(290px,82%);height:auto;margin:2px auto 14px}
@@ -110,9 +106,6 @@
       .clock-chip{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:6px 13px;font-weight:700;font-size:13px;color:var(--ink-2);box-shadow:var(--shadow-sm)}
       .clock-chip .live{width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 1.6s infinite}
       @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(13,157,108,.45)}70%{box-shadow:0 0 0 7px rgba(13,157,108,0)}100%{box-shadow:0 0 0 0 rgba(13,157,108,0)}}
-      .role-chip{display:flex;align-items:center;gap:8px;background:var(--navy);color:#fff;border-radius:11px;padding:5px 6px 5px 13px;font-size:13px;font-weight:700}
-      .role-chip select{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:3px 8px;font-weight:800;font-size:13px;min-height:1.9rem}
-      .role-chip select option{color:#101f3a}
 
       .content{padding:22px 26px 44px;max-width:1480px;width:100%;margin:0 auto}
       .view{display:none;animation:fade .25s ease}
@@ -412,10 +405,10 @@
           <div id="navRoot"></div>
           <div class="side-foot">
             <div class="owner-card">
-              <span class="avatar" id="roleAvatar">أ</span>
+              <span class="avatar" id="roleAvatar">؟</span>
               <span>
-                <span class="n" id="roleName">أحمد هشام</span><br />
-                <span class="r" id="roleDesc">المالك / المدير — كل الفروع</span>
+                <span class="n" id="roleName">—</span><br />
+                <span class="r" id="roleDesc">—</span>
               </span>
             </div>
             <p class="side-note">Travitell Egypt Tours © 2026</p>
@@ -505,8 +498,6 @@
       const PAY_LBL = { cash: "كاش", visa: "فيزا", hotel: "آجل فندق", casino: "آجل كازينو", room: "إضافة على الغرفة" };
       const CASINOS = ["RHC", "LCC", "RCC", "KQC"];
       const nowT = () => new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
-      const minsAgo = m => Date.now() - m * 60000;
-      const timeOf = ts => new Date(ts).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
 
       /* ---------------- البيانات (مصدر واحد) ---------------- */
       const S = {
@@ -549,11 +540,6 @@
         seq: { mv: 0, shift: 1, recv: 0, w: 0, mt: 0, txn: 0 }
       };
 
-      function branchOf(shiftId) {
-        const sh = S.shifts.find(s => s.id === shiftId);
-        const b = sh && S.branches.find(x => x.id === sh.branchId);
-        return b ? b.name : "—";
-      }
 </script>
     <script>
       "use strict";
@@ -773,15 +759,21 @@
     <script>
       "use strict";
       /* ---------------- بحث سريع ---------------- */
-      const branchById = id => S.branches.find(b => b.id === id);
-      const carById = id => S.cars.find(c => c.id === id);
-      const driverById = id => S.drivers.find(d => d.id === id);
-      const shiftById = id => S.shifts.find(s => s.id === id);
+      /* بحث آمن: مرجع مفقود (فرع/سيارة/سائق/وردية خارج النطاق أو محذوف)
+         يرجع بديلاً آمناً بـ missing:true بدل undefined — فلا تنهار
+         الصفحة كلها على .name/.plate، والحراس يفحصون missing. */
+      const branchById = id => S.branches.find(b => b.id === id) ||
+        { id: id, missing: true, name: "—", type: "", code: "", supervisor: "—", target: 0, payRule: "all", receivablesAlertThreshold: 0, latitude: null, longitude: null, geofenceRadiusM: null };
+      const carById = id => S.cars.find(c => c.id === id) ||
+        { id: id, missing: true, plate: "—", model: "", branchId: null, baseStatus: "available", odometer: 0, lastServiceKm: 0, serviceEvery: 0, licenseExp: null, insuranceExp: null, isActive: false, isOut: false, endedOutside: false, openMovementId: null, lastLocation: null, chainRootId: null, chainCount: 0, chainSeq: 0, isChained: false };
+      const driverById = id => S.drivers.find(d => d.id === id) ||
+        { id: id, missing: true, name: "—", branchId: null, phone: "", paid: 0, advances: 0, deductions: 0, ratingAvg: null, ratingCount: 0 };
+      const shiftById = id => S.shifts.find(s => s.id === id) ||
+        { id: id, missing: true, serial: "—", branchId: null, date: "—", type: "—", supervisor: "—", supervisorId: null, status: "", custodyIn: { EGP: 0, USD: 0, EUR: 0 }, counted: { EGP: 0, USD: 0, EUR: 0 }, custodyOut: { EGP: 0, USD: 0, EUR: 0 }, balance: { EGP: 0, USD: 0, EUR: 0 }, receiver: "", receiverId: null, handoverConfirmed: true, withdrawn: { EGP: 0, USD: 0, EUR: 0 }, closePhotos: [] };
       const moveById = id => S.movements.find(m => m.id === id);
       const hotelBranches = () => S.branches.filter(b => b.type === "hotel");
       /* قاعدة الدفع حسب الفرع: رمسيس هيلتون (payRule=all) يقبل كل الطرق، وباقي الفروع إضافة على الغرفة فقط */
       const isRoomOnly = b => !!b && b.type === "hotel" && b.payRule !== "all";
-      const payRuleText = b => isRoomOnly(b) ? "إضافة على الغرفة فقط" : "كل طرق الدفع";
       const ROLE_LBL = { owner: "المالك", supervisor: "مشرف", maintenance: "مسؤول الصيانة" };
       const currentUser = () => S.users.find(u => u.id === S.account) || null;
       const userName = () => { const u = currentUser(); return u ? u.name : (S.role === "owner" ? "المالك" : S.role === "supervisor" ? "مشرف فرع" : "مسؤول الصيانة"); };
@@ -803,7 +795,7 @@
       function scopeText(u) {
         if (u.role === "owner") return "كل الفروع";
         if (u.role === "maintenance") return "قسم العربيات والصيانة فقط";
-        const names = (u.branchIds || []).map(id => { const b = branchById(id); return b ? b.name : ""; }).filter(Boolean);
+        const names = (u.branchIds || []).map(id => { const b = branchById(id); return b && !b.missing ? b.name : ""; }).filter(Boolean);
         return names.length ? names.join(" · ") : "غير مرتبط بفرع بعد";
       }
       /* مزامنة اسم مشرف الفرع المعروض من الحسابات المرتبطة فعلياً */
@@ -815,7 +807,7 @@
         });
       }
       /* وردياتي: للمالك الكل — للمشرف وردياته هو فقط (باسمه) */
-      const isMyShift = sh => !!sh && (S.role === "owner" || sh.supervisorId === S.account);
+      const isMyShift = sh => !!sh && !sh.missing && (S.role === "owner" || sh.supervisorId === S.account);
       const canManageShift = sh => isMyShift(sh); // إضافة حركات / إقفال / تقفيل / تعديل عمولات ومصروفات
       const visibleShifts = () => S.role === "owner" ? S.shifts.slice() : S.shifts.filter(sh => sh.supervisorId === S.account);
       /* فرع كشف المستحق (ميزة 10): الكازينو يُنسب لفرع الكازينو صاحب
@@ -1717,8 +1709,8 @@
           Object.keys(byStmtBranch).forEach(bid => {
             const g = byStmtBranch[bid];
             const br = branchById(bid);
-            const name = br ? br.name : g.party;
-            const threshold = br ? (Number(br.receivablesAlertThreshold) || 0) : 0;
+            const name = br && !br.missing ? br.name : g.party;
+            const threshold = br && !br.missing ? (Number(br.receivablesAlertThreshold) || 0) : 0;
             if (threshold > 0 && g.balance > threshold) {
               A.push({ sev: "red", bid: bid, scopedServerSide: true, t: "رصيد مستحقات " + name + " تجاوز الحد المضبوط", d: "المتبقي الآن " + fmt(g.balance) + " ج.م والحد الذي ضبطه المالك لهذا الفرع " + fmt(threshold) + " ج.م — راجع كشف حساب الشهر من صفحة مستحقات الآجل", when: "تنبيه رصيد" });
             }
@@ -1735,9 +1727,6 @@
         if (S.role !== "supervisor") return all;
         return all.filter(a => a.scopedServerSide || (a.bid && inMyScope(a.bid)));
       }
-
-      /* ---------------- سجل التعديلات ---------------- */
-      function logAudit(action) { /* سجل التعديلات يُكتب على الخادم مع كل إجراء — لا سجل محلي */ }
 
       /* ---------------- Toast ---------------- */
       let toastTimer;
@@ -1912,18 +1901,20 @@
         setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       }
       /* معاينة طباعة بنفس هيكل النماذج الورقية */
-      function showPrintSheet(html, title) {
+      function showPrintSheet(html, title, opts) {
+        opts = opts || {};
         openModal(modalHead(title) +
           '<div class="modal-b"><div class="sheet" id="sheetEl">' + html + "</div></div>" +
           '<div class="modal-f"><button class="btn btn-blue" id="doPrint">تنزيل نسخة للطباعة</button><button class="btn btn-ghost" onclick="closeModal()">إغلاق</button></div>', true);
         $("#doPrint").onclick = () => {
           const doc = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title>' +
             '<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&family=Changa:wght@700;800&display=swap" rel="stylesheet">' +
-            "<style>body{font-family:Cairo,sans-serif;margin:24px;color:#111}.sheet table{width:100%;border-collapse:collapse;font-size:12px}.sheet th{background:#eef1f6;border:1px solid #9aa5b5;padding:7px 8px}.sheet td{border:1px solid #c3ccd9;padding:7px 8px}.sh-head{display:flex;justify-content:space-between;border-bottom:3px double #111;padding-bottom:12px;margin-bottom:14px}.sh-logo{font-family:Changa,sans-serif;font-weight:800;font-size:24px;color:#0b2450}.sh-logo b{color:#e07f13}.sh-logo small{display:block;font-family:Cairo,sans-serif;font-size:11px;color:#444}.sh-logo img{width:168px;height:auto;display:block}.sheet h2{margin:0;font-size:22px}.serial{color:#c0392b;font-weight:900}.meta{display:flex;gap:22px;flex-wrap:wrap;font-weight:700;margin:8px 0 14px}.tot-box{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border:1.5px solid #111;margin-top:14px}.tot-box div{padding:9px 12px;border-inline-end:1px solid #c3ccd9;font-weight:700}.tot-box b{display:block;font-size:16px;margin-top:2px}.signs{display:flex;justify-content:space-between;gap:30px;margin-top:44px}.signs .sg{flex:1;text-align:center;font-weight:800}.signs .line{border-top:1.5px solid #111;margin-top:44px;padding-top:7px}@media print{body{margin:8px}}</style></head><body><div class=\"sheet\">" +
+            "<style>" + (opts.landscape ? "@page{size:A4 landscape;margin:10mm}" : "@page{size:A4;margin:12mm}") +
+            "body{font-family:Cairo,sans-serif;margin:24px;color:#111}.sheet table{width:100%;border-collapse:collapse;font-size:12px}.sheet th{background:#eef1f6;border:1px solid #9aa5b5;padding:7px 8px}.sheet td{border:1px solid #c3ccd9;padding:7px 8px}.sh-head{display:flex;justify-content:space-between;border-bottom:3px double #111;padding-bottom:12px;margin-bottom:14px}.sh-logo{font-family:Changa,sans-serif;font-weight:800;font-size:24px;color:#0b2450}.sh-logo b{color:#e07f13}.sh-logo small{display:block;font-family:Cairo,sans-serif;font-size:11px;color:#444}.sh-logo img{width:168px;height:auto;display:block}.sheet h2{margin:0;font-size:22px}.serial{color:#c0392b;font-weight:900}.meta{display:flex;gap:22px;flex-wrap:wrap;font-weight:700;margin:8px 0 14px}.tot-box{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border:1.5px solid #111;margin-top:14px}.tot-box div{padding:9px 12px;border-inline-end:1px solid #c3ccd9;font-weight:700}.tot-box b{display:block;font-size:16px;margin-top:2px}.signs{display:flex;justify-content:space-between;gap:30px;margin-top:44px}.signs .sg{flex:1;text-align:center;font-weight:800}.signs .line{border-top:1.5px solid #111;margin-top:44px;padding-top:7px}.sheet thead{display:table-header-group}.sheet tfoot{display:table-footer-group}.sheet tfoot td{font-weight:900;background:#eef1f6}.sheet tr{break-inside:avoid}.tot-box,.signs{break-inside:avoid}@media print{body{margin:8px}}</style></head><body><div class=\"sheet\">" +
             $("#sheetEl").innerHTML.split("assets/logo.svg").join("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NDggMjkwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlRyYXZpdGVsbCBFZ3lwdCI+CiAgPHRpdGxlPlRyYXZpdGVsbCBFZ3lwdDwvdGl0bGU+CiAgPHBhdGggZmlsbD0iI0Y1QUUzMiIgZD0iTTE2IDY2IEgzOCBMNTggOTQgSDEwOCBMODIgMTQgUTgwIDYgOTAgNiBIMTE2IFExMjQgNiAxMjggMTQgTDE2OCA5NCBIMjE0IFEyMzggOTQgMjM4IDEwOCBRMjM4IDEyMiAyMTQgMTIyIEg1OCBMNDQgMTUyIFE0MiAxNTggMzQgMTU4IEgyMCBRMTIgMTU4IDE0IDE1MCBMMjQgMTA4IEwxNCA3OCBRMTIgNjYgMTYgNjYgWiIvPgogIDxwYXRoIGZpbGw9IiMzNzNFRkYiIGQ9Ik05MiAxNDAgSDE1MiBWMTk2IEgxNzYgVjI0MCBIMTQwIFE5MiAyNDAgOTIgMTkyIFoiLz4KICA8ZyBmaWxsPSIjMzczRUZGIj48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxOTAuMCAyNDApIHNjYWxlKDAuMTEyMDAgLTAuMTEyMDApIj48cGF0aCBkPSJNMzMyIDU2MFEzNTUgNTYwIDM4MCA1NTRMMzY3IDM5N1EzNDggNDA0IDMxNyA0MDRRMjcwIDQwNCAyNDEuMCAzNzMuMFEyMTIgMzQyIDIxMiAyNzhWMEg2MFY1NTBIMTc1TDE5OCA0NjBIMjA1UTIyMiA0OTggMjU1LjUgNTI5LjBRMjg5IDU2MCAzMzIgNTYwWiIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgyMzIuNyAyNDApIHNjYWxlKDAuMTEyMDAgLTAuMTEyMDApIj48cGF0aCBkPSJNMjc0IDU2MFEzNjMgNTYwIDQxMi4wIDUxMC41UTQ2MSA0NjEgNDYxIDM2M1YwSDM1MkwzMjYgNzNIMzIyUTI5NCAzMCAyNjAuNSAxMC4wUTIyNyAtMTAgMTcyIC0xMFExMjUgLTEwIDkzLjUgMTMuNVE2MiAzNyA0Ni41IDc2LjVRMzEgMTE2IDMxIDE2NVEzMSAyNTIgODIuNSAyOTUuNVExMzQgMzM5IDIzMiAzNDNMMzA5IDM0NlYzNjRRMzA5IDQ0MiAyNDYgNDQyUTE5MyA0NDIgMTE5IDQwMkw3NyA1MTFRMTE3IDUzNSAxNjcuMCA1NDcuNVEyMTcgNTYwIDI3NCA1NjBaTTI3MCAyNDlRMjI1IDI0NyAyMDQuNSAyMjcuMFExODQgMjA3IDE4NCAxNzFRMTg0IDEwNyAyMzQgMTA3UTI2NiAxMDcgMjg3LjUgMTMzLjBRMzA5IDE1OSAzMDkgMjAzVjI1MVoiLz48L2c+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMjg5LjcgMjQwKSBzY2FsZSgwLjExMjAwIC0wLjExMjAwKSI+PHBhdGggZD0iTTE3MSAwIDIgNTUwSDE2MEwyMzEgMjU4UTIzNyAyMzMgMjQxLjUgMjA2LjBRMjQ2IDE3OSAyNDggMTUxSDI1MlEyNTMgMTc0IDI1Ny41IDIwMC41UTI2MiAyMjcgMjY4IDI1NUwzNDMgNTUwSDUwMUwzMzEgMFoiLz48L2c+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMzQ0LjkgMjQwKSBzY2FsZSgwLjExMjAwIC0wLjExMjAwKSI+PHBhdGggZD0iTTEzNiA3NjhRMTc1IDc2OCAxOTYuNSA3NDkuMFEyMTggNzMwIDIxOCA2ODlRMjE4IDY0OCAxOTYuMCA2MjkuNVExNzQgNjExIDEzNiA2MTFROTggNjExIDc2LjAgNjI5LjVRNTQgNjQ4IDU0IDY4OVE1NCA3MzEgNzUuMCA3NDkuNVE5NiA3NjggMTM2IDc2OFpNMjEyIDU1MFYwSDYwVjU1MFoiLz48L2c+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMzc0LjQgMjQwKSBzY2FsZSgwLjExMjAwIC0wLjExMjAwKSI+PHBhdGggZD0iTTI3MiAxMThRMjkwIDExOCAzMDguMCAxMjIuNVEzMjYgMTI3IDM0NiAxMzZWMThRMzIxIDUgMjkxLjAgLTIuNVEyNjEgLTEwIDIyNSAtMTBRMTQ5IC0xMCAxMTEuMCAzMy4wUTczIDc2IDczIDE3M1Y0MjhIMTRWNTAzTDg1IDU0NkwxMjMgNjYzSDIyNVY1NTBIMzM5VjQyOEgyMjVWMTc3UTIyNSAxMTggMjcyIDExOFoiLz48L2c+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNDE0LjYgMjQwKSBzY2FsZSgwLjExMjAwIC0wLjExMjAwKSI+PHBhdGggZD0iTTI2MCA1NTlRMzYyIDU1OSA0MTguNSA0OTMuNVE0NzUgNDI4IDQ3NSAzMDlWMjMxSDE4OFExOTAgMTA4IDI5NiAxMDhRMzM3IDEwOCAzNzIuNSAxMTguMFE0MDggMTI4IDQ0NyAxNTBWMjlRMzc3IC0xMCAyNzcgLTEwUTE1OCAtMTAgOTcuNSA2Mi41UTM3IDEzNSAzNyAyNzJRMzcgNDEyIDk1LjAgNDg1LjVRMTUzIDU1OSAyNjAgNTU5Wk0yNjQgNDQ1UTIzMiA0NDUgMjExLjUgNDE5LjVRMTkxIDM5NCAxODkgMzM2SDMzNVEzMzUgMzg4IDMxNi41IDQxNi41UTI5OCA0NDUgMjY0IDQ0NVoiLz48L2c+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNDcwLjYgMjQwKSBzY2FsZSgwLjExMjAwIC0wLjExMjAwKSI+PHBhdGggZD0iTTIxMSAwSDU5Vjc2MEgyMTFaIi8+PC9nPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDQ5OS44IDI0MCkgc2NhbGUoMC4xMTIwMCAtMC4xMTIwMCkiPjxwYXRoIGQ9Ik0yMTEgMEg1OVY3NjBIMjExWiIvPjwvZz48L2c+CiAgPGNpcmNsZSBjeD0iMzYwLjIiIGN5PSIxNTgiIHI9IjE0IiBmaWxsPSIjRjVBRTMyIi8+CiAgPGcgZmlsbD0iI0Y1QUUzMiI+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMjc2LjAgMjc4KSBzY2FsZSgwLjA0MjAwIC0wLjA0MjAwKSI+PHBhdGggZD0iTTQ5NiAwSDk3VjcxNEg0OTZWNjM1SDE4N1Y0MTJINDc4VjMzNEgxODdWNzlINDk2WiIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzMjkuNCAyNzgpIHNjYWxlKDAuMDQyMDAgLTAuMDQyMDApIj48cGF0aCBkPSJNMjc1IDU0NlEzMjggNTQ2IDM3MC41IDUyNi4wUTQxMyA1MDYgNDQzIDQ2NUg0NDhMNDYwIDUzNkg1MzBWLTlRNTMwIC0xMjQgNDcxLjUgLTE4Mi4wUTQxMyAtMjQwIDI5MCAtMjQwUTE3MiAtMjQwIDk3IC0yMDZWLTEyNVExNzYgLTE2NyAyOTUgLTE2N1EzNjQgLTE2NyA0MDMuNSAtMTI2LjVRNDQzIC04NiA0NDMgLTE2VjVRNDQzIDE3IDQ0NC4wIDM5LjVRNDQ1IDYyIDQ0NiA3MUg0NDJRMzg4IC0xMCAyNzYgLTEwUTE3MiAtMTAgMTEzLjUgNjMuMFE1NSAxMzYgNTUgMjY3UTU1IDM5NSAxMTMuNSA0NzAuNVExNzIgNTQ2IDI3NSA1NDZaTTI4NyA0NzJRMjIwIDQ3MiAxODMuMCA0MTguNVExNDYgMzY1IDE0NiAyNjZRMTQ2IDE2NyAxODIuNSAxMTQuNVEyMTkgNjIgMjg5IDYyUTM3MCA2MiA0MDcuMCAxMDUuNVE0NDQgMTQ5IDQ0NCAyNDZWMjY3UTQ0NCAzNzcgNDA2LjAgNDI0LjVRMzY4IDQ3MiAyODcgNDcyWiIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzODUuMiAyNzgpIHNjYWxlKDAuMDQyMDAgLTAuMDQyMDApIj48cGF0aCBkPSJNMSA1MzZIOTVMMjExIDIzMVEyMjYgMTkxIDIzOC4wIDE1NC41UTI1MCAxMTggMjU2IDg1SDI2MFEyNjYgMTEwIDI3OS4wIDE1MC41UTI5MiAxOTEgMzA2IDIzMkw0MTUgNTM2SDUxMEwyNzkgLTc0UTI1MSAtMTUwIDIwNi41IC0xOTUuMFExNjIgLTI0MCA4NCAtMjQwUTYwIC0yNDAgNDIuMCAtMjM3LjVRMjQgLTIzNSAxMSAtMjMyVi0xNjJRMjIgLTE2NCAzNy41IC0xNjYuMFE1MyAtMTY4IDcwIC0xNjhRMTE2IC0xNjggMTQ0LjUgLTE0Mi4wUTE3MyAtMTE2IDE4OSAtNzNMMjE3IC0yWiIvPjwvZz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSg0MzYuNiAyNzgpIHNjYWxlKDAuMDQyMDAgLTAuMDQyMDApIj48cGF0aCBkPSJNMzQwIDU0NlE0MzkgNTQ2IDQ5OS41IDQ3Ny4wUTU2MCA0MDggNTYwIDI2OVE1NjAgMTMyIDQ5OS41IDYxLjBRNDM5IC0xMCAzMzkgLTEwUTI3NyAtMTAgMjM2LjUgMTMuNVExOTYgMzcgMTczIDY4SDE2N1ExNjkgNTEgMTcxLjAgMjUuMFExNzMgLTEgMTczIC0yMFYtMjQwSDg1VjUzNkgxNTdMMTY5IDQ2M0gxNzNRMTk3IDQ5OCAyMzYuMCA1MjIuMFEyNzUgNTQ2IDM0MCA1NDZaTTMyNCA0NzJRMjQyIDQ3MiAyMDguNSA0MjYuMFExNzUgMzgwIDE3MyAyODZWMjY5UTE3MyAxNzAgMjA1LjUgMTE2LjVRMjM4IDYzIDMyNiA2M1EzNzUgNjMgNDA2LjUgOTAuMFE0MzggMTE3IDQ1My41IDE2My41UTQ2OSAyMTAgNDY5IDI3MFE0NjkgMzYyIDQzMy41IDQxNy4wUTM5OCA0NzIgMzI0IDQ3MloiLz48L2c+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNDkyLjQgMjc4KSBzY2FsZSgwLjA0MjAwIC0wLjA0MjAwKSI+PHBhdGggZD0iTTI2NCA2MlEyODQgNjIgMzA1LjAgNjUuNVEzMjYgNjkgMzM5IDczVjZRMzI1IC0xIDI5OS4wIC01LjVRMjczIC0xMCAyNDkgLTEwUTIwNyAtMTAgMTcxLjUgNC41UTEzNiAxOSAxMTQuMCA1NS4wUTkyIDkxIDkyIDE1NlY0NjhIMTZWNTEwTDkzIDU0NUwxMjggNjU5SDE4MFY1MzZIMzM1VjQ2OEgxODBWMTU4UTE4MCAxMDkgMjAzLjUgODUuNVEyMjcgNjIgMjY0IDYyWiIvPjwvZz48L2c+Cjwvc3ZnPgo=") + "</div></body></html>";
           const a = document.createElement("a");
           a.href = URL.createObjectURL(new Blob([doc], { type: "text/html;charset=utf-8" }));
-          a.download = "travitell-sheet.html";
+          a.download = (opts.fileBase || ("travitell-sheet-" + TODAY)) + ".html";
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(a.href), 4000);
           toast("تم تنزيل نسخة الطباعة — افتحها في المتصفح واطبعها");
@@ -2145,7 +2136,7 @@
 
       /* صور تقفيل الوردية: النقدية المعدودة + كشف الإيراد — تظهر للمالك ومشرف
          الوردية وحاملي صلاحية عرض العهدة في الفرع فقط (الخادم يفرض نفس القاعدة) */
-      const canViewClosePhotos = sh => !!sh && (isOwner() || sh.supervisorId === S.account ||
+      const canViewClosePhotos = sh => !!sh && !sh.missing && (isOwner() || sh.supervisorId === S.account ||
         (hasPerm("custody.view") && inMyScope(sh.branchId)));
       function closePhotoThumbsHTML(sh, size) {
         if (!canViewClosePhotos(sh)) return "";
@@ -2372,7 +2363,7 @@
 
       function closeShiftModal(shiftId) {
         const sh = shiftById(shiftId);
-        if (!sh) return;
+        if (!sh || sh.missing) return;
         if (!canManageShift(sh)) { toast("تقفيل هذه الوردية من صلاحية مشرفها المسؤول (" + sh.supervisor + ") أو المالك فقط", true); return; }
         const open = movesOfShift(sh.id).filter(m => m.status === "open");
         const now = shiftCustodyNow(sh);
@@ -2685,7 +2676,7 @@
             '<div class="field"><label>إلى تاريخ</label><input type="date" class="inline-inp" id="tdTo" value="' + esc(ui.tourism.to) + '" /></div>' +
             '<div class="search-box"><input id="tdQ" type="text" placeholder="ابحث برقم السيارة أو السائق…" value="' + esc(ui.tourism.q) + '" /></div>' +
             "<span class='sp'></span>" +
-            '<button class="btn btn-ghost" data-act="export-tourism">تصدير Excel</button>' +
+            '<button class="btn btn-ghost" data-act="export-tourism">تصدير CSV / Excel</button>' +
           "</div>" +
           '<div class="kpis" style="margin-top:0;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">' +
             '<div class="kpi"><div><div class="t">إجمالي ' + esc(periodLbl) + '</div><div class="v num">' + fmt(total) + " <small>ج.م</small></div></div></div>" +
@@ -4405,16 +4396,22 @@
       function revenuePrintHTML(sh) {
         const groups = shiftGroups(sh);
         const T = groups.reduce((a, g) => ({ commission: a.commission + g.commission, op: a.op + g.exp.tolls + g.exp.parking + g.exp.fuel + g.exp.other,
+          tolls: a.tolls + g.exp.tolls, parking: a.parking + g.exp.parking, fuel: a.fuel + g.exp.fuel, other: a.other + g.exp.other,
+          kmShift: a.kmShift + (g.kmIn - g.kmOut),
           cashEGP: a.cashEGP + g.cashEGP, cashUSD: a.cashUSD + g.cashUSD, cashEUR: a.cashEUR + g.cashEUR, visa: a.visa + g.visa, hotel: a.hotel + g.hotel, room: a.room + g.room, casino: a.casino + g.casino }),
-          { commission: 0, op: 0, cashEGP: 0, cashUSD: 0, cashEUR: 0, visa: 0, hotel: 0, room: 0, casino: 0 });
+          { commission: 0, op: 0, tolls: 0, parking: 0, fuel: 0, other: 0, kmShift: 0, cashEGP: 0, cashUSD: 0, cashEUR: 0, visa: 0, hotel: 0, room: 0, casino: 0 });
         const revEGP = shiftRevenueEGP(sh), totalExp = T.op + T.commission, net = revEGP - totalExp;
         const rows = groups.map((g, i) => "<tr><td>" + (i + 1) + "</td><td>" + esc(carById(g.carId).plate) + "</td><td>" + esc(driverById(g.driverId).name) + "</td>" +
-          "<td>" + fmt(g.kmOut) + "</td><td>" + fmt(g.kmIn) + "</td><td>" + fmt(g.cashEGP) + "</td><td>" + fmt(g.cashUSD) + "</td><td>" + fmt(g.cashEUR) + "</td>" +
-          "<td>" + fmt(g.visa) + "</td><td>" + fmt(g.hotel) + "</td><td>" + fmt(g.room) + "</td><td>" + fmt(g.casino) + "</td><td></td>" +
-          "<td>" + fmt(g.commission) + "</td><td>" + fmt(g.exp.tolls) + "</td><td>" + fmt(g.exp.fuel) + "</td></tr>").join("");
-        return sheetHead(sh.serial, "كشف إيرادات") +
+          "<td>" + fmt(g.kmOut) + "</td><td>" + fmt(g.kmIn) + "</td><td>" + fmt(g.kmIn - g.kmOut) + "</td><td>" + fmt(g.cashEGP) + "</td><td>" + fmt(g.cashUSD) + "</td><td>" + fmt(g.cashEUR) + "</td>" +
+          "<td>" + fmt(g.visa) + "</td><td>" + fmt(g.hotel) + "</td><td>" + fmt(g.room) + "</td><td>" + fmt(g.casino) + "</td>" +
+          "<td>" + fmt(g.commission) + "</td><td>" + fmt(g.exp.tolls) + "</td><td>" + fmt(g.exp.parking) + "</td><td>" + fmt(g.exp.fuel) + "</td><td>" + fmt(g.exp.other) + "</td><td></td></tr>").join("");
+        /* صف الإجمالي: عمولة + كارتة + باركينج + بنزين + أخرى = إجمالي المصروفات */
+        const totalsRow = "<tr><td colspan=\"5\">الإجمالي</td><td>" + fmt(T.kmShift) + "</td><td>" + fmt(T.cashEGP) + "</td><td>" + fmt(T.cashUSD) + "</td><td>" + fmt(T.cashEUR) + "</td>" +
+          "<td>" + fmt(T.visa) + "</td><td>" + fmt(T.hotel) + "</td><td>" + fmt(T.room) + "</td><td>" + fmt(T.casino) + "</td>" +
+          "<td>" + fmt(T.commission) + "</td><td>" + fmt(T.tolls) + "</td><td>" + fmt(T.parking) + "</td><td>" + fmt(T.fuel) + "</td><td>" + fmt(T.other) + "</td><td></td></tr>";
+        return sheetHead(sh.serial, "كشف الإيراد") +
           '<div class="meta"><span>الفرع: ' + esc(branchById(sh.branchId).name) + "</span><span>الوردية: " + sh.type + "</span><span>التاريخ: " + sh.date + "</span><span>اسم المشرف: " + esc(sh.supervisor) + "</span></div>" +
-          "<table><thead><tr><th>م</th><th>رقم السيارة</th><th>اسم السائق</th><th>كم خروج</th><th>كم دخول</th><th>محصّل كاش — مصري</th><th>دولار</th><th>يورو</th><th>فيزا</th><th>آجل فندق</th><th>إضافة على الغرفة</th><th>آجل كازينو</th><th>ملاحظات</th><th>عمولة</th><th>كارتة</th><th>بنزين</th></tr></thead><tbody>" + rows + "</tbody></table>" +
+          "<table><thead><tr><th>م</th><th>رقم السيارة</th><th>اسم السائق</th><th>كم خروج</th><th>كم دخول</th><th>كم الوردية</th><th>محصّل كاش — مصري</th><th>دولار</th><th>يورو</th><th>فيزا</th><th>آجل فندق</th><th>إضافة على الغرفة</th><th>آجل كازينو</th><th>عمولة</th><th>كارتة</th><th>باركينج</th><th>بنزين</th><th>أخرى</th><th>ملاحظات</th></tr></thead><tbody>" + rows + "</tbody><tfoot>" + totalsRow + "</tfoot></table>" +
           '<div class="tot-box"><div>إجمالي الإيرادات<b>' + fmt(revEGP) + ' ج.م</b></div><div>إجمالي المصروفات<b>' + fmt(totalExp) + ' ج.م</b></div><div>صافي الوردية<b>' + fmt(net) + ' ج.م</b></div><div>العهدة السابقة<b>' + fmt(sh.custodyIn.EGP) + ' ج.م</b></div><div>مسحوبات للخزنة<b>' + fmt(sh.withdrawn.EGP || 0) + ' ج.م</b></div><div>الإجمالي (رصيد العهدة المرحّل)<b>' + fmt(sh.custodyIn.EGP + shiftCash(sh, "EGP") - T.op - (sh.withdrawn.EGP || 0)) + " ج.م</b></div></div>" +
           '<div class="signs"><div class="sg"><div class="line">توقيع المشرف: ' + esc(sh.supervisor) + '</div></div><div class="sg"><div class="line">توقيع المحاسب</div></div></div>';
       }
@@ -4422,6 +4419,7 @@
       function adjustCommModal(key) {
         const [sid, cid, did] = key.split("|");
         const sh = shiftById(sid);
+        if (sh.missing) return;
         if (!isOwner() && !(sh.status === "open" && canManageShift(sh))) { toast("تعديل العمولات متاح لمشرف الوردية المسؤول على ورديته المفتوحة فقط — أو للمالك", true); return; }
         const cur = groupCommission(sid, cid, did);
         const auto = closedMoves(movesOfShift(sid)).filter(m => m.carId === cid && m.driverId === did && (m.currency || "EGP") === "EGP").reduce((a, m) => a + moveCommission(m), 0);
@@ -4492,6 +4490,7 @@
       function withdrawModal(shiftId) {
         if (!isOwner()) { toast("السحب من العهدة إلى الخزنة بصلاحية المالك/المدير فقط", true); return; }
         const sh = shiftById(shiftId);
+        if (sh.missing) return;
         const now = shiftCustodyNow(sh);
         openModal(modalHead("سحب من العهدة إلى الخزنة", branchById(sh.branchId).name + " · المشرف " + sh.supervisor) +
           '<form id="wdForm"><div class="modal-b"><div class="form-grid">' +
@@ -4920,7 +4919,7 @@
       };
       function driverTxnModal(did) {
         const d = driverById(did);
-        if (!d) return;
+        if (!d || d.missing) return;
         if (S.role === "supervisor" && !inMyScope(d.branchId)) { toast("تسويات هذا السائق من صلاحية مشرف فرعه أو المالك فقط", true); return; }
         const b = driverBalance(d);
         openModal(modalHead("تسوية حساب — " + d.name, "الباقي المستحق: " + fmt(b.remaining) + " ج.م") +
@@ -5851,7 +5850,7 @@ function qrSvg(text, pixelSize, label) {
           return;
         }
         const obj = qrEntity(kind, id);
-        if (!obj) { toast("العنصر غير موجود في نطاقك الحالي", true); return; }
+        if (!obj || obj.missing) { toast("العنصر غير موجود في نطاقك الحالي", true); return; }
         if (!qrInScope(kind, obj)) {
           toast(kind === "car" ? "هذه السيارة خارج فروعك المرتبطة" : "هذا السائق خارج فروعك المرتبطة", true);
           return;
@@ -5876,7 +5875,8 @@ function qrSvg(text, pixelSize, label) {
           '<button class="btn btn-ghost" onclick="closeModal()">إغلاق</button></div>');
         $("#qrPrintOne").onclick = () =>
           showPrintSheet(qrLabelsSheetHTML(kind, [obj]),
-            "ملصق QR — " + name);
+            "ملصق QR — " + name,
+            { fileBase: "travitell-qr-" + kind + "-" + obj.id + "-" + TODAY });
         $("#qrCopy").onclick = async () => {
           try {
             await navigator.clipboard.writeText(url);
@@ -5923,7 +5923,8 @@ function qrSvg(text, pixelSize, label) {
           return;
         }
         showPrintSheet(qrLabelsSheetHTML(kind, pool),
-          kind === "car" ? "ملصقات QR — العربيات" : "ملصقات QR — السواقين");
+          kind === "car" ? "ملصقات QR — العربيات" : "ملصقات QR — السواقين",
+          { fileBase: "travitell-qr-labels-" + kind + "-" + TODAY });
       }
 
       /* ============ 8) العربيات والصيانة ============ */
@@ -6273,7 +6274,7 @@ function qrSvg(text, pixelSize, label) {
           return;
         }
         const car = carById(carId);
-        if (!car) return;
+        if (!car || car.missing) return;
         openModal(modalHead("الزيت والتراخيص — " + car.plate) +
           '<form id="csForm"><div class="modal-b"><div class="form-grid">' +
           '<div class="field"><label>تغيير زيت / صيانة دورية كل (كم) — 0 = غير مضبوط</label><input type="number" id="csEvery" min="0" step="any" value="' + car.serviceEvery + '" /></div>' +
@@ -8054,7 +8055,7 @@ function qrSvg(text, pixelSize, label) {
             '<div class="field" style="margin:0"><input type="month" class="inline-inp" id="attMonth" value="' + ATT.month + '" /></div>' +
             '<div class="field" style="margin:0"><select class="inline-inp" id="attBranch"><option value="all">كل الفروع</option>' +
             S.branches.map(b => '<option value="' + b.id + '"' + (ATT.branch === b.id ? " selected" : "") + ">" + esc(b.name) + "</option>").join("") +
-            '</select></div><button class="btn btn-blue" id="attCsvBtn">تصدير Excel</button></div>' +
+            '</select></div><button class="btn btn-blue" id="attCsvBtn">تصدير CSV / Excel</button></div>' +
             '<div class="tbl-wrap"><table class="live-tbl"><thead><tr><th>الموظف</th><th>أيام الحضور</th><th>تأخير</th><th>انصراف مبكر</th><th>ساعات العمل</th><th>للاعتماد</th></tr></thead><tbody>' +
             sum.map(u => "<tr><td>" + esc(u.name) + "</td><td class='num'>" + u.days + "</td><td class='num'>" + u.late +
               "</td><td class='num'>" + u.early + "</td><td class='num'>" + u.hours + "</td><td class='num'>" + u.pending + "</td></tr>").join("") +
@@ -8204,7 +8205,7 @@ function qrSvg(text, pixelSize, label) {
 
       function editBranchModal(bid) {
         const b = branchById(bid);
-        if (!b) return;
+        if (!b || b.missing) return;
         openModal(modalHead("تعديل الفرع — " + b.name) +
           '<form id="ebForm"><div class="modal-b"><div class="form-grid">' +
           '<div class="field"><label>اسم الفرع</label><input id="ebName" value="' + esc(b.name) + '" /><span class="err"></span></div>' +
@@ -8569,7 +8570,8 @@ function qrSvg(text, pixelSize, label) {
           else if (act === "recv-stmt-print") {
             if (!RECVST.data || RECVST.dataKey !== recvStmtKey()) { toast("حدّث معاينة الكشف الأول قبل الطباعة", true); return; }
             showPrintSheet(recvStmtPrintHTML(RECVST.data, RECVST.generated),
-              "كشف حساب مستحقات — " + RECVST.data.branch.name + " — " + RECVST.data.month);
+              "كشف حساب مستحقات — " + RECVST.data.branch.name + " — " + RECVST.data.month,
+              { fileBase: "travitell-statement-" + RECVST.data.month });
           }
           else if (act === "recv-stmt-copy") {
             const ta = $("#recvStmtShareText");
@@ -8624,7 +8626,7 @@ function qrSvg(text, pixelSize, label) {
           }
           else if (act === "car-status") {
             const car = carById(id);
-            if (!car) return;
+            if (!car || car.missing) return;
             if (S.role === "supervisor" && !inMyScope(car.branchId)) { toast("هذه السيارة ليست في فروعك المرتبطة", true); return; }
             if (car.baseStatus !== "maintenance" && openMoves().some(m => m.carId === id)) { toast("لا يمكن إرسال سيارة للصيانة وهي في رحلة جارية", true); return; }
             mutate("cars.set_status", { car_id: car.id, base_status: car.baseStatus === "maintenance" ? "available" : "maintenance" },
@@ -8633,12 +8635,14 @@ function qrSvg(text, pixelSize, label) {
           else if (act === "print-revenue") {
             const sh = shiftById(ui.revenueShift);
             if (!sh || !isMyShift(sh)) { toast("لا يمكنك طباعة كشف وردية ليست باسمك", true); return; }
-            showPrintSheet(revenuePrintHTML(sh), "كشف إيرادات — مسلسل " + sh.serial);
+            showPrintSheet(revenuePrintHTML(sh), "كشف الإيراد — مسلسل " + sh.serial,
+              { landscape: true, fileBase: "travitell-revenue-" + sh.date + "-serial" + sh.serial });
           }
           else if (act === "print-manifest") {
             const sh = shiftById(ui.manifestShift);
             if (!sh || !isMyShift(sh)) { toast("لا يمكنك طباعة مانيفستو وردية ليست باسمك", true); return; }
-            showPrintSheet(manifestPrintHTML(sh), "مانيفستو — وردية مسلسل " + sh.serial);
+            showPrintSheet(manifestPrintHTML(sh), "مانيفستو — وردية مسلسل " + sh.serial,
+              { landscape: true, fileBase: "travitell-manifest-" + sh.date + "-serial" + sh.serial });
           }
           else if (act === "export-manifest") {
             const sh = shiftById(ui.manifestShift);
@@ -8647,7 +8651,6 @@ function qrSvg(text, pixelSize, label) {
             downloadCSV("manifest-" + sh.serial + ".csv",
               [["م", "رقم السيارة", "اسم السائق", "خروج", "دخول", "كم خروج", "كم دخول", "كم الرحلة", "بيان الرحلة", "السعر", "العملة", "طريقة الدفع", "فرع الكازينو", "العميل/الغرفة", "رقم الإيصال", "ملاحظات", "الحالة"]]
                 .concat(list.map((m, i) => [i + 1, carById(m.carId).plate, driverById(m.driverId).name, m.outTime, m.inTime || "", m.kmOut, m.kmIn ?? "", m.kmIn != null ? m.kmIn - m.kmOut : "", m.from + " ← " + m.to, tripTypeOf(m) === "tourism" ? (Number(m.dailyValue) || 0) : (m.price ?? ""), m.currency || "EGP", payLinesText(m), paymentsOf(m).filter(p => p.casino_code).map(p => p.casino_code).join(" + "), m.client || "", m.receipt, m.notes || "", m.status === "closed" ? "مكتملة" : m.status === "open" ? "جارية" : "ملغاة"])));
-            logAudit("صدّر مانيفستو الوردية " + sh.serial + " إلى ملف CSV");
             toast("تم تنزيل مانيفستو الوردية " + sh.serial + " (CSV يفتح في إكسيل)");
           }
           else if (act === "export-profitability") exportProfitability();
@@ -8656,7 +8659,8 @@ function qrSvg(text, pixelSize, label) {
           else if (act === "morning-retry") { MORNING.key = ""; MORNING.error = ""; refreshMorning(true); }
           else if (act === "morning-print") {
             if (!MORNING.data || MORNING.dataKey !== morningKey() || MORNING.data.scopeEmpty) { toast("حدّث تقرير الصباح الأول قبل الطباعة", true); return; }
-            showPrintSheet(morningPrintHTML(MORNING.data), "تقرير الصباح — " + MORNING.data.reportDate);
+            showPrintSheet(morningPrintHTML(MORNING.data), "تقرير الصباح — " + MORNING.data.reportDate,
+              { fileBase: "travitell-morning-" + MORNING.data.reportDate });
           }
           else if (act === "morning-copy") {
             const ta = $("#morningShareText");
@@ -8674,17 +8678,13 @@ function qrSvg(text, pixelSize, label) {
             const list = reportList();
             downloadCSV("report.csv",
               [["التاريخ", "الفرع", "السيارة", "السائق", "من", "إلى", "كم الرحلة", "السعر", "العملة", "طريقة الدفع", "فرع الكازينو", "رقم الإيصال", "الحالة"]]
-                .concat(list.map(m => [m.date, branchById(shiftById(m.shiftId).branchId).name, carById(m.carId).plate, driverById(m.driverId).name, m.from, m.to, m.kmIn != null ? m.kmIn - m.kmOut : "", tripTypeOf(m) === "tourism" ? (Number(m.dailyValue) || 0) : (m.price ?? ""), m.currency || "EGP", payLinesText(m), paymentsOf(m).filter(p => p.casino_code).map(p => p.casino_code).join(" + "), m.receipt, m.status])));
+                .concat(list.map(m => [m.date, branchById(shiftById(m.shiftId).branchId).name, carById(m.carId).plate, driverById(m.driverId).name, m.from, m.to, m.kmIn != null ? m.kmIn - m.kmOut : "", tripTypeOf(m) === "tourism" ? (Number(m.dailyValue) || 0) : (m.price ?? ""), m.currency || "EGP", payLinesText(m), paymentsOf(m).filter(p => p.casino_code).map(p => p.casino_code).join(" + "), m.receipt, m.status === "closed" ? "مكتملة" : m.status === "open" ? "جارية" : "ملغاة"])));
             toast("تم تنزيل التقرير (" + list.length + " حركة)");
           }
         });
       }
 
       /* ============ الحسابات والأدوار ============ */
-      function renderRoleOptions() { /* لا تبديل أدوار — الدور من جلسة الخادم */ }
-      function setAccount(key) { /* لا تبديل حسابات من الواجهة */ }
-      function setRole(role) { /* لا تبديل أدوار من الواجهة */ }
-      /* role switcher removed — real login */
       $("#bellBtn").addEventListener("click", () => {
         if (canSee(PAGES.find(p => p.id === "audit"))) goto("audit");
         else if (S.role === "maintenance") { ui.carsTab = "schedules"; goto("cars"); }

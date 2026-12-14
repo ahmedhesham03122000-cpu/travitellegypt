@@ -1,4 +1,5 @@
-Options -Indexes
-<FilesMatch "\.(php|phtml|phar|cgi|pl|py|sh)$">
-    Require all denied
-</FilesMatch>
+# Travitell uploads: private files (selfies, shift-close photos, car
+# documents). Direct web access is denied for everyone; files are
+# streamed only through api.php after authentication + permission checks.
+Options -Indexes -ExecCGI
+Require all denied

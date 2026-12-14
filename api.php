@@ -373,6 +373,19 @@ function vDate($b, $keys, $label, $required = false, $default = null)
     return $v;
 }
 
+/** Reject a future operational date (today is Africa/Cairo; the timezone
+ *  is set at bootstrap). Shifts and movements must not be dated ahead;
+ *  bookings are future-allowed by design and never call this. Existing
+ *  future-dated rows are untouched — only new writes are refused. */
+function vNotFutureDate($date, $label)
+{
+    if ($date !== null && $date !== '' && $date > date('Y-m-d')) {
+        failValidation('«' . $label . '» لا يمكن أن يكون بعد اليوم ('
+            . date('Y-m-d') . ') — راجع التاريخ');
+    }
+    return $date;
+}
+
 function vTime($b, $keys, $label, $required = false, $default = null)
 {
     $v = inp($b, $keys, null);
@@ -1233,6 +1246,10 @@ function paymentEditsForBootstrap($user)
     if (isMaintenance($user) || !v18TableExists('movement_collection_edits')) {
         return [];
     }
+    if (!isOwner($user) && !hasPerm($user, 'shifts.view')
+        && !hasPerm($user, 'movements.manage')) {
+        return [];
+    }
     $where = '';
     $params = [];
     if (!isOwner($user)) {
@@ -1297,6 +1314,10 @@ function summaryScopeIds($user)
 {
     if (isOwner($user)) { return null; }
     if (isMaintenance($user)) { return []; }
+    // Summaries follow movements: no shifts.view / movements.manage,
+    // no free/tourism summary numbers.
+    if (!hasPerm($user, 'shifts.view')
+        && !hasPerm($user, 'movements.manage')) { return []; }
     return $user['branch_ids'];
 }
 
@@ -1899,6 +1920,7 @@ function shapeMovement($r, $withBranch = false, $includeTripFlags = false,
 function shapeAuditRows($user, $limit = 300)
 {
     if (isMaintenance($user)) { return []; }
+    if (!isOwner($user) && !hasPerm($user, 'audit.view')) { return []; }
     $sql = 'SELECT a.created_at, a.action, u.name AS user_name, r.code AS role_code, r.name_ar AS role_name_ar
             FROM audit_log a
             LEFT JOIN users u ON u.id = a.user_id
@@ -2185,6 +2207,16 @@ function actionBootstrap($user)
     $maint = isMaintenance($user);
     $myBranches = $user['branch_ids']; // supervisor scope; owner/maintenance see all branches+cars
     $settings = settingsValues();
+    // Section gating by view permission (owner unaffected; supervisor
+    // defaults carry shifts/cars/drivers/audit/settlements view, so the
+    // normal supervisor UI is unchanged). Branches stay for every
+    // logged-in user; maintenance stripping below still applies on top.
+    // There is no movements.view permission: movements/expenses follow
+    // shifts.view, and movements.manage holders keep their work surface.
+    $canShifts = $owner || hasPerm($user, 'shifts.view')
+        || hasPerm($user, 'movements.manage');
+    $canCars = $owner || hasPerm($user, 'cars.view');
+    $canDrivers = $owner || hasPerm($user, 'drivers.view');
 
     /* branches */
     $branches = [];
@@ -2219,11 +2251,11 @@ function actionBootstrap($user)
 
     /* cars (no revenue/financial fields, safe for maintenance) */
     $cars = [];
-    $carRows = ($owner || $maint)
+    $carRows = !$canCars ? [] : (($owner || $maint)
         ? qAll('SELECT * FROM cars ORDER BY id')
         : (empty($myBranches) ? [] : qAll(
             'SELECT * FROM cars WHERE branch_id IN (' . inPlaceholders($myBranches) . ') ORDER BY id',
-            $myBranches));
+            $myBranches)));
     // Live car state (migration 19): one open movement per car is
     // enforced at create/convert; a car whose latest movement ended
     // at the customer is still out until the chained order returns.
@@ -2319,7 +2351,7 @@ function actionBootstrap($user)
 
     /* drivers + settlement sums (financial: hidden from maintenance) */
     $drivers = [];
-    if (!$maint) {
+    if (!$maint && $canDrivers) {
         $driverRows = $owner
             ? qAll('SELECT * FROM drivers ORDER BY id')
             : (empty($myBranches) ? [] : qAll(
@@ -2435,7 +2467,7 @@ function actionBootstrap($user)
     /* shifts + movements + expenses + commission adjustments (financial) */
     $shifts = []; $movements = []; $tourismDaily = [];
     $expenses = new stdClass(); $commAdj = new stdClass();
-    if (!$maint) {
+    if (!$maint && $canShifts) {
         if ($owner) {
             $shiftRows = qAll('SELECT s.*, sup.name AS supervisor_name, rec.name AS receiver_name,
                                       ch.amount_egp AS handover_amount_egp,
@@ -2745,7 +2777,7 @@ function actionBootstrap($user)
 
     /* driver settlements (financial) */
     $driverTxns = [];
-    if (!$maint) {
+    if (!$maint && ($owner || hasPerm($user, 'settlements.view'))) {
         if ($owner) {
             $txnRows = qAll('SELECT ds.*, u.name AS by_name FROM driver_settlements ds
                              LEFT JOIN users u ON u.id = ds.created_by ORDER BY ds.id');
@@ -2800,7 +2832,7 @@ function actionBootstrap($user)
         // Migration 19: owner-only alert feed (collection edits +
         // carried movements); supervisors/maintenance get [].
         'alerts' => ownerAlertsForBootstrap($user),
-        'carriedMovements' => $maint ? []
+        'carriedMovements' => ($maint || !$canShifts) ? []
             : carriedOpenMovements($owner ? null : $myBranches),
         'paymentEdits' => paymentEditsForBootstrap($user),
         'freeSummary' => freeSummaryForUser($user),
@@ -3923,8 +3955,10 @@ function actionReportsDemand($user)
  *   - Revenue = CLOSED movements by move_date, branch = shift branch.
  *     EGP is split by payment method; USD/EUR stay separate (no FX).
  *   - Custody per branch = expected custody of its open shifts; with
- *     no open shift it is the counted amount of the last closed shift
- *     (awaiting the next shift), never a fake zero. The safe balance
+ *     no open shift it is the carried custody BALANCE of the last
+ *     closed shift (custodyBalanceFromRow — the balance that rolls
+ *     into the next shift, possibly negative; NOT the physically
+ *     counted cash), never a fake zero. The safe balance
  *     is owner-only: a supervisor gets safe=null, not a number.
  *   - Receivables = unpaid remainder now, casino amounts attributed
  *     to the casino branch matching the movement casino_code (the
@@ -4669,9 +4703,17 @@ function actionReportsMorning($user)
     if (!$scopeEmpty
         && (hasPerm($user, 'attendance.view')
             || hasPerm($user, 'attendance.manage'))) {
+        // The owner sees their OWN pending records in the count too
+        // (they still cannot approve their own — attendance.approve
+        // refuses self-approval); everyone else's count excludes
+        // their own records, which they cannot act on.
         $pendingSql = 'SELECT COUNT(*) FROM attendance_records'
-            . " WHERE status = 'pending' AND user_id <> ?";
-        $pendingParams = [(int)$user['id']];
+            . " WHERE status = 'pending'";
+        $pendingParams = [];
+        if (!$owner) {
+            $pendingSql .= ' AND user_id <> ?';
+            $pendingParams[] = (int)$user['id'];
+        }
         if (!$owner && !hasPerm($user, 'attendance.manage')) {
             $pendingSql .= ' AND branch_id IN ('
                 . inPlaceholders($user['branch_ids']) . ')';
@@ -4872,7 +4914,7 @@ function actionReportsMorning($user)
     $notes = [
         'الإيراد والرحلات والحضور عن يوم التقرير المختار (الافتراضي أمس) — الإيراد من الحركات المقفلة فقط بتاريخ الحركة وفرع الوردية، والدولار واليورو منفصلان عن الجنيه لعدم وجود سعر صرف معتمد.',
         'العهدة والخزنة والمستحقات والتنبيهات المفتوحة وحجوزات اليوم والسيارات البره لقطة حالية وقت إنشاء التقرير، وليست أرقاماً تاريخية ليوم التقرير.',
-        'عهدة الفرع هي المتوقعة في وردياته المفتوحة، وإن لم توجد وردية مفتوحة فهي المعدودة في آخر وردية مقفلة بانتظار الوردية التالية — وفرع بلا ورديات أصلاً يظهر بلا رصيد بدل صفر مخترع. رصيد الخزنة للمالك فقط.',
+        'عهدة الفرع هي المتوقعة في وردياته المفتوحة، وإن لم توجد وردية مفتوحة فهي رصيد العهدة المرحّل من آخر وردية مقفلة (الرصيد الذي يفتح الوردية التالية، وقد يكون بالسالب — وليست النقدية المعدودة فعلياً) — وفرع بلا ورديات أصلاً يظهر بلا رصيد بدل صفر مخترع. رصيد الخزنة للمالك فقط.',
         'المستحقات هي المتبقي غير المحصل الآن، وآجل الكازينو منسوب لفرع الكازينو المطابق لكود الحركة، والتقادم محسوب حتى اليوم.',
         '«بدون تسجيل حضور» يعني موظفاً نشطاً بلا تسجيل حضور ذلك اليوم — لا يوجد جدول إجازات أو عطلات في النظام، فلا يُقدَّم كغياب مؤكد.',
         'أي قسم صلاحيته مقفولة عن حسابك يظهر «غير متاح بصلاحياتك» بلا أرقام — تقرير الصباح لا يتجاوز صلاحيات العرض الخاصة بكل قسم.',
@@ -5614,7 +5656,9 @@ function actionShiftsOpen($user)
     $branch = getBranch($branchId);
     if ((int)$branch['is_active'] !== 1) { failValidation('هذا الفرع موقوف'); }
 
-    $date = vDate($b, ['shift_date', 'date'], 'تاريخ الوردية', false, date('Y-m-d'));
+    $date = vNotFutureDate(
+        vDate($b, ['shift_date', 'date'], 'تاريخ الوردية', false, date('Y-m-d')),
+        'تاريخ الوردية');
     $typeRaw = inp($b, ['shift_type', 'type'], null);
     if ($typeRaw === 'صباحية') { $typeRaw = 'morning'; }
     if ($typeRaw === 'مسائية') { $typeRaw = 'evening'; }
@@ -5930,8 +5974,27 @@ function shiftCloseDecodePhoto($b, $keys, $label, $required)
     return ['bin' => $bin, 'ext' => $ext];
 }
 
+/** uploads/ holds private files only (selfies, shift-close photos, car
+ *  documents). Direct web access is denied for everyone — the frontend
+ *  never links into uploads/; every file is streamed through api.php
+ *  after authentication + permission checks. This guard is (re)written
+ *  whenever the on-disk copy is missing or is an older, weaker guard. */
+function ensureUploadsGuard($base)
+{
+    $guard = $base . '/.htaccess';
+    $current = is_file($guard) ? @file_get_contents($guard) : false;
+    if ($current === false
+        || strpos($current, 'Require all denied') === false
+        || strpos($current, '<FilesMatch') !== false) {
+        @file_put_contents($guard,
+            "# Travitell uploads: private files, served only via api.php streaming.\n"
+            . "Options -Indexes -ExecCGI\n"
+            . "Require all denied\n");
+    }
+}
+
 /** Persist a decoded close photo under uploads/shift-close/ (random name,
- *  script execution denied via the shared uploads/.htaccess guard). */
+ *  direct access denied via the shared uploads/.htaccess guard). */
 function shiftCloseSavePhoto($decoded)
 {
     if ($decoded === null) { return null; }
@@ -5940,15 +6003,7 @@ function shiftCloseSavePhoto($decoded)
     if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
         fail(500, 'photo_save_failed', 'تعذّر حفظ صورة تقفيل الوردية على الخادم');
     }
-    $guard = $base . '/.htaccess';
-    if (!is_file($guard)) {
-        @file_put_contents($guard,
-            "Options -Indexes -ExecCGI\n"
-            . "RemoveHandler .php .phtml .phar .cgi .pl .asp .aspx .shtml\n"
-            . "RemoveType .php .phtml .phar .cgi .pl .asp .aspx .shtml\n"
-            . "<FilesMatch \"\\.(php|phtml|phar|cgi|pl|asp|aspx|shtml)$\">\n"
-            . "    Require all denied\n</FilesMatch>\n");
-    }
+    ensureUploadsGuard($base);
     if (!is_file($base . '/index.html')) { @file_put_contents($base . '/index.html', ''); }
     $name = bin2hex(random_bytes(16)) . '.' . $decoded['ext'];
     if (@file_put_contents($dir . '/' . $name, $decoded['bin'], LOCK_EX) === false) {
@@ -8175,7 +8230,7 @@ function carFileDecodeUpload($b, $kind)
 }
 
 /** Persist a decoded dossier upload under uploads/cars/ (random name,
- *  script execution denied via the shared uploads/.htaccess guard). */
+ *  direct access denied via the shared uploads/.htaccess guard). */
 function carFileSaveUpload($decoded)
 {
     $base = __DIR__ . '/uploads';
@@ -8183,15 +8238,7 @@ function carFileSaveUpload($decoded)
     if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
         fail(500, 'photo_save_failed', 'تعذّر حفظ الملف على الخادم');
     }
-    $guard = $base . '/.htaccess';
-    if (!is_file($guard)) {
-        @file_put_contents($guard,
-            "Options -Indexes -ExecCGI\n"
-            . "RemoveHandler .php .phtml .phar .cgi .pl .asp .aspx .shtml\n"
-            . "RemoveType .php .phtml .phar .cgi .pl .asp .aspx .shtml\n"
-            . "<FilesMatch \"\\.(php|phtml|phar|cgi|pl|asp|aspx|shtml)$\">\n"
-            . "    Require all denied\n</FilesMatch>\n");
-    }
+    ensureUploadsGuard($base);
     if (!is_file($base . '/index.html')) {
         @file_put_contents($base . '/index.html', '');
     }
@@ -10286,7 +10333,9 @@ function actionMovementsCreate($user)
         }
     }
 
-    $date = vDate($b, ['move_date', 'date'], 'تاريخ الحركة', false, dstr($shift['shift_date']));
+    $date = vNotFutureDate(
+        vDate($b, ['move_date', 'date'], 'تاريخ الحركة', false, dstr($shift['shift_date'])),
+        'تاريخ الحركة');
     $outTime = vTime($b, ['out_time', 'outTime'], 'وقت الخروج', false, date('H:i'));
     $kmOutDefault = $parent !== null && $parent['km_in'] !== null
         ? (float)$parent['km_in'] : (float)$car['odometer'];
@@ -10464,6 +10513,14 @@ function actionMovementsClose($user)
     txBegin();
     list($movement, $shift) = getMovementForOperator($user, $id);
     if ($movement['status'] !== 'open') { failConflict('الحركة ليست مفتوحة'); }
+    // Future-date guard (before any write/transfer): a supplied
+    // move_date and the movement's own stored date must not be ahead
+    // of today (Africa/Cairo).
+    if (hasInp($b, ['move_date', 'date'])) {
+        vNotFutureDate(vDate($b, ['move_date', 'date'], 'تاريخ الحركة', false, null),
+                       'تاريخ الحركة');
+    }
+    vNotFutureDate(dstr($movement['move_date']), 'تاريخ الحركة');
     // Carried movement whose shift already closed: the owner may close
     // it — first transferring it to the latest open shift of the
     // branch when one exists (cash then lands in that shift's
@@ -12198,7 +12255,7 @@ function attendanceDecodePhoto($b, $settings)
 }
 
 /** Persist a decoded selfie under uploads/attendance/ (random name, script
- *  execution denied via .htaccess). Returns the relative path stored in DB. */
+ *  direct access denied via .htaccess). Returns the relative path stored in DB. */
 function attendanceSavePhoto($decoded)
 {
     if ($decoded === null) { return null; }
@@ -12207,15 +12264,7 @@ function attendanceSavePhoto($decoded)
     if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
         fail(500, 'photo_save_failed', 'تعذّر حفظ صورة السيلفي على الخادم');
     }
-    $guard = $base . '/.htaccess';
-    if (!is_file($guard)) {
-        @file_put_contents($guard,
-            "Options -Indexes -ExecCGI\n"
-            . "RemoveHandler .php .phtml .phar .cgi .pl .asp .aspx .shtml\n"
-            . "RemoveType .php .phtml .phar .cgi .pl .asp .aspx .shtml\n"
-            . "<FilesMatch \"\\.(php|phtml|phar|cgi|pl|asp|aspx|shtml)$\">\n"
-            . "    Require all denied\n</FilesMatch>\n");
-    }
+    ensureUploadsGuard($base);
     if (!is_file($base . '/index.html')) { @file_put_contents($base . '/index.html', ''); }
     $name = bin2hex(random_bytes(16)) . '.' . $decoded['ext'];
     if (@file_put_contents($dir . '/' . $name, $decoded['bin'], LOCK_EX) === false) {

@@ -3,8 +3,8 @@
 
 Options -Indexes
 
-# Never serve configuration, schema, or the install lock over HTTP.
-<FilesMatch "^(config\.php|config\.sample\.php|schema\.sql|install\.lock)$">
+# Never serve install/config/schema/backup/log/env/lock files over HTTP.
+<FilesMatch "^(install\.php|config.*\.php|\.env.*|.*\.(sql|bak|log|env|lock|md))$">
     Require all denied
 </FilesMatch>
 
@@ -14,10 +14,8 @@ Options -Indexes
     Header set Referrer-Policy "strict-origin-when-cross-origin"
     Header set Permissions-Policy "camera=(self), microphone=(), geolocation=(self)"
     Header set Cross-Origin-Resource-Policy "same-origin"
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
 </IfModule>
 
 # Repo-only folders deployed alongside the site: never serve them.
 RedirectMatch 404 ^/(database|docs|tests)(/|$)
-<FilesMatch "^(install\.php|.*\.sql|.*\.md)$">
-    Require all denied
-</FilesMatch>

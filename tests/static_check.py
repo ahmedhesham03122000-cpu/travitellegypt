@@ -2705,7 +2705,7 @@ for token in ['function createOwnerAlert(', 'function ownerAlertsForBootstrap($u
               'function freeSummaryForUser($user)', 'function tourismSummaryForUser($user)',
               'function chainInfoForMovement(', 'function pendingChainParent(',
               "'alerts' => ownerAlertsForBootstrap($user)",
-              "'carriedMovements' => $maint ? []",
+              "'carriedMovements' => ($maint || !$canShifts) ? []",
               "'paymentEdits' => paymentEditsForBootstrap($user)",
               "'freeSummary' => freeSummaryForUser($user)",
               "'tourismSummary' => tourismSummaryForUser($user)",
@@ -2775,6 +2775,77 @@ check('S.freeSummary = Array.isArray(d.freeSummary)' not in html
       'freeSummary object not discarded; tourism uses perCar/perDriver')
 check('برة' not in html and 'برة' not in api,
       'label بره everywhere (no برة in api.php/index.html)')
+
+
+# --- final-review fix batch ---
+# 1) Future-date guard on shifts.open + movements.create/close (bookings stay future-allowed)
+check('function vNotFutureDate' in api and api.count('vNotFutureDate(') >= 5,
+      'future-date guard helper + call sites (shift open, movement create/close)')
+check('لا يمكن أن يكون بعد اليوم' in api, 'future-date guard Arabic human error')
+_book = api[api.index('function actionBookingsCreate'):api.index('function actionBookingsCreate') + 6000]
+check('vNotFutureDate' not in _book, 'bookings create stays future-allowed (no future guard)')
+# 2) Bootstrap permission gating
+check('$canShifts' in api and '$canCars' in api and '$canDrivers' in api,
+      'bootstrap section gating vars (shifts/cars/drivers)')
+check('if (!$maint && $canDrivers)' in api and 'if (!$maint && $canShifts)' in api
+      and '!$canCars ? []' in api and '($maint || !$canShifts)' in api,
+      'bootstrap drivers/shifts/cars/carried gated by view permission')
+_audit_fn = api[api.index('function shapeAuditRows'):api.index('function shapeAuditRows') + 400]
+check("hasPerm($user, 'audit.view')" in _audit_fn, 'bootstrap audit gated by audit.view')
+_scope_fn = api[api.index('function summaryScopeIds'):api.index('function summaryScopeIds') + 700]
+check("hasPerm($user, 'shifts.view')" in _scope_fn, 'free/tourism summaries follow movements permission')
+check("hasPerm($user, 'settlements.view')" in api, 'bootstrap driverTxns gated by settlements.view')
+# 3) Printed revenue sheet columns + totals row + consistent title
+_rev_print = html[html.index('function revenuePrintHTML'):html.index('function adjustCommModal')]
+check('<th>باركينج</th>' in _rev_print and '<th>أخرى</th>' in _rev_print
+      and '<th>كم الوردية</th>' in _rev_print and '<tfoot>' in _rev_print
+      and 'g.exp.parking' in _rev_print and 'g.exp.other' in _rev_print
+      and 'T.commission + T.tolls' not in _rev_print,
+      'printed revenue sheet has parking/other/km-shift columns + totals row')
+check('كشف إيرادات' not in html and 'كشف الإيراد' in _rev_print,
+      'printed revenue title consistent: كشف الإيراد')
+# 4) .htaccess hardening + uploads deny-all
+_ht = open(os.path.join(PH, '.htaccess'), encoding='utf-8').read()
+check('Strict-Transport-Security "max-age=31536000; includeSubDomains"' in _ht,
+      '.htaccess HSTS max-age=31536000 includeSubDomains')
+check(all(t in _ht for t in ['install\\.php', 'sql', 'bak', 'log', 'env', 'config.*', 'lock']),
+      '.htaccess sensitive deny covers install/sql/bak/log/env/config/lock')
+_up = open(os.path.join(PH, 'uploads', '.htaccess'), encoding='utf-8').read()
+check('Require all denied' in _up and 'FilesMatch' not in _up,
+      'uploads/.htaccess denies ALL direct access')
+check('uploads/' not in html, 'frontend has no direct uploads/ links (api.php streaming only)')
+check('function ensureUploadsGuard' in api and api.count('ensureUploadsGuard($base);') == 3
+      and 'Require all denied' in api,
+      'api.php uploads guard template matches deny-all (3 save sites)')
+# 5) Morning custody note: carried balance, not counted
+check('رصيد العهدة المرحّل من آخر وردية مقفلة' in api
+      and 'فهي المعدودة في آخر وردية' not in api,
+      'morning custody note says carried balance, not counted')
+# 6) Labels
+check('تصدير Excel' not in html and html.count('تصدير CSV / Excel') >= 2,
+      'CSV download buttons labelled تصدير CSV / Excel')
+check('m.receipt, m.status]))' not in html and 'مكتملة' in html,
+      'reports CSV status Arabic, not raw English')
+check('أحمد هشام' not in html, 'no hardcoded owner name in pre-login HTML')
+# 7) Safe lookups + dead code removed
+check(html.count('missing: true') >= 4 and '!sh.missing' in html,
+      'branch/car/driver/shift lookups have safe missing fallbacks')
+for _dead in ['minsAgo', 'timeOf', 'branchOf', 'payRuleText', 'logAudit',
+              'renderRoleOptions', 'setAccount', 'setRole',
+              'brand-mark', 'brand-plane', 'brand-name', 'role-chip']:
+    check(_dead not in html, f'dead code removed: {_dead}')
+# 8) pendingAttendance owner count includes own
+_pend = api[api.index("$pendingSql = 'SELECT COUNT(*) FROM attendance_records'") - 600:
+            api.index("$pendingSql = 'SELECT COUNT(*) FROM attendance_records'") + 700]
+check('if (!$owner)' in _pend and 'user_id <> ?' in _pend,
+      'pendingAttendance count includes owner own pending, excludes others own')
+# 9) Print file CSS + filename
+check('@page{size:A4 landscape' in html and 'table-header-group' in html
+      and '.tot-box,.signs{break-inside:avoid}' in html,
+      'print HTML: landscape wide sheets, thead repeat, totals/signatures break-inside avoid')
+check('travitell-sheet.html' not in html and 'travitell-revenue-' in html
+      and 'travitell-manifest-' in html and 'travitell-morning-' in html,
+      'print filename includes sheet type + date')
 
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)
