@@ -2887,6 +2887,23 @@ check('id="mvPay"' in html and 'طريقة الدفع المتوقعة' in html
 check('(m.pay || "cash")' in html and 'casino_code: m.casino || null' in html,
       'close form prefills expected payment method from movement')
 
+# Simplified movement-open form: essential fields in order, rare ones
+# collapsed under المزيد, no duplicated labels.
+_mv = html[html.index('function addMoveModal'):html.index('const carSel = $("#mvCar")')]
+_mv_order = ['>الفرع<', '>العربية<', '>السائق<', '>وقت الخروج<',
+             '>كيلومتر الخروج<', '>من<', '>إلى<', '>طريقة الدفع<',
+             '>التحصيل<', '>رقم الغرفة / اسم العميل<', '>رقم الإيصال<',
+             '>المزيد<', '>نوع الرحلة<', '>موعد الرجوع المتوقع (اختياري)<',
+             '>ملاحظات<']
+_mv_pos = [_mv.index(t) for t in _mv_order]
+check(_mv_pos == sorted(_mv_pos),
+      'movement form essential field order, rare fields under المزيد')
+check('id="mvMore"' in _mv and '<details' in _mv
+      and 'بيان الرحلة' not in _mv
+      and 'إضافة على الغرفة فقط' not in _mv
+      and 'طريقة الدفع المتوقعة' not in _mv,
+      'movement form: المزيد collapsed, duplicated/long labels removed')
+
 
 # 12) Cars registered for ALL branches (home branch = info only)
 check('السيارة لا تتبع فرع الوردية' not in api

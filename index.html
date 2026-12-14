@@ -2747,20 +2747,7 @@
             S.branches.filter(b => b.type !== "casino").map(b =>
               '<option value="' + b.id + '"' + (b.id === sh.branchId ? " selected" : "") + ">" +
               esc(b.name) + "</option>").join("") + '</select></div>' +
-          (isRoomOnly(branchById(sh.branchId)) ? '<div class="warn-box full" style="grid-column:1/-1;display:block">إضافة على الغرفة فقط</div>' : "") +
-          '<div class="field"><label>نوع الرحلة</label><select id="mvTripType">' +
-            '<option value="paid">عادية</option><option value="free">فري إداري</option>' +
-            '<option value="tourism">يومية سياحة</option></select></div>' +
-          '<div class="field" id="mvBeneficiaryWrap" style="display:none"><label>المستفيد (إجباري)</label>' +
-            '<input id="mvBeneficiary" /><span class="err"></span></div>' +
-          '<div class="field" id="mvDailyWrap" style="display:none"><label>قيمة اليومية (ج.م)</label>' +
-            '<input type="number" id="mvDailyValue" min="0" step="any" /><span class="err"></span></div>' +
-          '<div class="field" id="mvTourCloseWrap" style="display:none"><label>إقفال فوري</label>' +
-            '<label style="display:flex;gap:8px;align-items:center;font-weight:800">' +
-            '<input type="checkbox" id="mvCloseImmediately" checked style="width:20px;height:20px" /> إقفال اليومية فوراً</label></div>' +
-          '<div class="field" id="mvInTimeWrap" style="display:none"><label>وقت الإنهاء</label>' +
-            '<input id="mvInTime" value="' + nowT() + '" /></div>' +
-          '<div class="field"><label>السيارة</label><select id="mvCar">' + cars.map(c => {
+          '<div class="field"><label>العربية</label><select id="mvCar">' + cars.map(c => {
               const isParentCar = parent && c.id === parent.carId;
               const info = carOutInfo(c);
               const busy = c.baseStatus === "maintenance" || !!info.open ||
@@ -2776,18 +2763,14 @@
                 (isParentDriver ? " selected" : "") + ">" + esc(d.name) +
                 (busy ? " (في رحلة الآن)" : "") + "</option>";
             }).join("") + '</select><span class="err"></span></div>' +
-          '<div class="field"><label>كيلومتر الخروج</label><input type="number" id="mvKmOut" min="0" /><span class="hint" id="kmHint"></span><span class="err"></span></div>' +
-          '<div class="field full" id="mvGapWrap" style="display:none;grid-column:1/-1"><label>سبب فرق العداد (إجباري)</label><input id="mvGapReason" placeholder="مثال: السيارة اتحركت داخل الجراج / خطأ في تسجيل الدخول السابق" /><span class="hint" id="mvGapHint"></span><span class="err"></span></div>' +
           '<div class="field"><label>وقت الخروج</label><input type="text" id="mvOutTime" value="' + nowT() + '" /></div>' +
-          '<div class="field"><label>موعد الرجوع المتوقع (اختياري)</label><input type="datetime-local" id="mvExpectedReturn" /></div>' +
-          '<div class="field"><label>بيان الرحلة — من</label><input id="mvFrom" value="' + esc(parent ? (lastLocationOfMove(parent) || parent.to) : branchById(sh.branchId).name) + '" /></div>' +
-          '<div class="field"><label>بيان الرحلة — إلى</label><input id="mvTo" placeholder="مثال: مطار القاهرة — صالة 3" /><span class="err"></span></div>' +
-          '<div class="field"><label>رقم الغرفة / اسم العميل</label><input id="mvClient" placeholder="مثال: غرفة 204" /></div>' +
-          '<div class="field"><label>رقم الإيصال</label><input id="mvReceipt" value="' + nextReceipt() + '" /><span class="err"></span></div>' +
-          '<div class="field" id="mvPriceWrap"><label>التحصيل</label><input type="number" id="mvPrice" min="0" step="any" placeholder="اختياري الآن — النهائي عند الإقفال" /><span class="err"></span></div>' +
-          '<div class="field" id="mvPayWrap"><label>طريقة الدفع المتوقعة</label><select id="mvPay">' +
+          '<div class="field"><label>كيلومتر الخروج</label><input type="number" id="mvKmOut" min="0" /><span class="hint" id="kmHint"></span><span class="err"></span></div>' +
+          '<div class="field full" id="mvGapWrap" style="display:none;grid-column:1/-1"><label>سبب فرق العداد (إجباري)</label><input id="mvGapReason" placeholder="مثال: العربية اتحركت داخل الجراج" /><span class="hint" id="mvGapHint"></span><span class="err"></span></div>' +
+          '<div class="field"><label>من</label><input id="mvFrom" value="' + esc(parent ? (lastLocationOfMove(parent) || parent.to) : branchById(sh.branchId).name) + '" /></div>' +
+          '<div class="field"><label>إلى</label><input id="mvTo" placeholder="مثال: مطار القاهرة — صالة 3" /><span class="err"></span></div>' +
+          '<div class="field" id="mvPayWrap"><label>طريقة الدفع</label><select id="mvPay">' +
             (isRoomOnly(branchById(sh.branchId))
-              ? '<option value="room" selected>إضافة على الغرفة (قاعدة هذا الفرع)</option>'
+              ? '<option value="room" selected>إضافة على الغرفة</option>'
               : '<option value="cash_EGP">نقدي جنيه</option><option value="cash_USD">نقدي دولار</option>' +
                 '<option value="cash_EUR">نقدي يورو</option><option value="visa">فيزا</option>' +
                 '<option value="casino">ائتمان كازينو</option>' +
@@ -2795,7 +2778,26 @@
             '</select></div>' +
           '<div class="field" id="mvCasinoWrap" style="display:none"><label>فرع الكازينو</label><select id="mvCasino">' +
             CASINOS.map(c => '<option value="' + c + '">' + c + '</option>').join("") + '</select></div>' +
-          '<div class="field full"><label>ملاحظات</label><input id="mvNotes" placeholder="اختياري" /></div>' +
+          '<div class="field" id="mvPriceWrap"><label>التحصيل</label><input type="number" id="mvPrice" min="0" step="any" placeholder="اختياري — النهائي عند الإقفال" /><span class="err"></span></div>' +
+          '<div class="field"><label>رقم الغرفة / اسم العميل</label><input id="mvClient" placeholder="مثال: غرفة 204" /></div>' +
+          '<div class="field"><label>رقم الإيصال</label><input id="mvReceipt" value="' + nextReceipt() + '" /><span class="err"></span></div>' +
+          '<details class="full" id="mvMore" style="grid-column:1/-1"><summary style="cursor:pointer;font-weight:800;padding:6px 0">المزيد</summary>' +
+          '<div class="form-grid" style="margin-top:8px">' +
+          '<div class="field"><label>نوع الرحلة</label><select id="mvTripType">' +
+            '<option value="paid">عادية</option><option value="free">فري إداري</option>' +
+            '<option value="tourism">يومية سياحة</option></select></div>' +
+          '<div class="field" id="mvBeneficiaryWrap" style="display:none"><label>المستفيد (إجباري)</label>' +
+            '<input id="mvBeneficiary" /><span class="err"></span></div>' +
+          '<div class="field" id="mvDailyWrap" style="display:none"><label>قيمة اليومية (ج.م)</label>' +
+            '<input type="number" id="mvDailyValue" min="0" step="any" /><span class="err"></span></div>' +
+          '<div class="field" id="mvTourCloseWrap" style="display:none"><label>إقفال فوري</label>' +
+            '<label style="display:flex;gap:8px;align-items:center;font-weight:800">' +
+            '<input type="checkbox" id="mvCloseImmediately" checked style="width:20px;height:20px" /> إقفال اليومية فوراً</label></div>' +
+          '<div class="field" id="mvInTimeWrap" style="display:none"><label>وقت الإنهاء</label>' +
+            '<input id="mvInTime" value="' + nowT() + '" /></div>' +
+          '<div class="field"><label>موعد الرجوع المتوقع (اختياري)</label><input type="datetime-local" id="mvExpectedReturn" /></div>' +
+          '<div class="field"><label>ملاحظات</label><input id="mvNotes" placeholder="اختياري" /></div>' +
+          "</div></details>" +
           '<div class="warn-box full" id="mvTourDupWarn" style="grid-column:1/-1;display:none"></div>' +
           "</div></div>" +
           '<div class="modal-f"><button type="submit" class="btn btn-gold" id="mvSave">تسجيل الخروج</button><button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>');
@@ -2851,6 +2853,7 @@
         };
         $("#mvTripType").onchange = () => {
           tourDupConfirmed = false; updTripType(); updTourDup();
+          if ($("#mvTripType").value !== "paid") $("#mvMore").open = true;
         };
         $("#mvCloseImmediately").onchange = updTripType;
         $("#mvPay").onchange = updTripType;
@@ -2888,7 +2891,7 @@
           if (openMoves().some(m => m.carId === car.id)) return fieldErr(carSel, "هذه السيارة في حركة مفتوحة بالفعل — لا يمكن فتح حركتين لنفس السيارة");
           if (!parent && carOutInfo(car).isOut) return fieldErr(carSel, "هذه السيارة بره — افتح أوردر جديد من بره من حركتها السابقة");
           if (openMoves().some(m => m.driverId === drv.id)) return fieldErr($("#mvDriver"), "هذا السائق في حركة مفتوحة بالفعل");
-          if (!$("#mvTo").value.trim()) return fieldErr($("#mvTo"), "أدخل وجهة الرحلة (بيان الرحلة — إلى)");
+          if (!$("#mvTo").value.trim()) return fieldErr($("#mvTo"), "أدخل وجهة الرحلة (إلى)");
           const rcpt = $("#mvReceipt").value.trim();
           if (!rcpt) return fieldErr($("#mvReceipt"), "رقم الإيصال مطلوب");
           if (S.movements.some(m => m.receipt === rcpt && m.status !== "cancelled")) return fieldErr($("#mvReceipt"), "رقم الإيصال " + rcpt + " مستخدم من قبل — أرقام الإيصالات لا تتكرر");
