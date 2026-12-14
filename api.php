@@ -12595,7 +12595,7 @@ function actionAdminCleanupTestData($user)
         failValidation('لازم تأكيد صريح لتنضيف بيانات التجربة');
     }
     $tableExists = function ($t) {
-        return qVal('SHOW TABLES LIKE ?', [$t]) !== null;
+        return qVal('SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [$t]) !== null;
     };
     $count = function ($t) use ($tableExists) {
         return $tableExists($t) ? (int)qVal("SELECT COUNT(*) FROM `$t`") : 0;
