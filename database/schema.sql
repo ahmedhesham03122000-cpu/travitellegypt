@@ -77,9 +77,7 @@ CREATE TABLE IF NOT EXISTS branches (
     longitude DECIMAL(10,7) NULL DEFAULT NULL,
     geofence_radius_m INT UNSIGNED NULL DEFAULT NULL,
     daily_target DECIMAL(12,2) NOT NULL DEFAULT 0,
-    -- Feature 7: per-branch smart-tariff multiplier (chosen over a
-    -- car-model multiplier: branches are the pricing unit here, cars
-    -- carry only a free-text model). 1.000 = neutral, no change.
+    -- Legacy column kept for history; api.php never reads or writes it.
     tariff_multiplier DECIMAL(6,3) NOT NULL DEFAULT 1.000,
     -- Feature 10: owner-set receivables balance alert threshold per
     -- branch (hotel or casino). 0 = alert off until the owner sets a
@@ -157,9 +155,9 @@ CREATE TABLE IF NOT EXISTS drivers (
 -- expected_pay_method/expected_price are expectations only — the real
 -- price/payment are finalised when the movement closes (room-only
 -- branches force expected_pay_method='room' server-side).
--- Feature 7: estimated_km + duration_minutes feed the smart-tariff
--- suggestion (suggested_price, computed server-side); an expected_price
--- differing from the suggestion requires override_reason.
+-- estimated_km is an optional planning estimate. The legacy
+-- suggested_price / override_reason columns below are kept for
+-- history only; api.php never reads or writes them.
 CREATE TABLE IF NOT EXISTS bookings (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT,
     branch_id INT UNSIGNED NOT NULL,
@@ -288,10 +286,9 @@ CREATE TABLE IF NOT EXISTS movements (
     from_place VARCHAR(255) NOT NULL DEFAULT '',
     to_place VARCHAR(255) NOT NULL DEFAULT '',
     price DECIMAL(12,2) NULL DEFAULT NULL,
-    -- Feature 7 smart tariff REMOVED (migration 18): estimated_km /
-    -- estimated_duration_minutes / suggested_price / override_reason
-    -- columns are kept for history only; api.php always reports
-    -- suggestedPrice null and never requires an override reason.
+    -- estimated_km / estimated_duration_minutes are optional planning
+    -- estimates. The legacy suggested_price / override_reason columns
+    -- are kept for history only; api.php never reads or writes them.
     estimated_km DECIMAL(12,1) NULL DEFAULT NULL,
     estimated_duration_minutes INT UNSIGNED NULL DEFAULT NULL,
     suggested_price DECIMAL(12,2) NULL DEFAULT NULL,
@@ -330,6 +327,9 @@ CREATE TABLE IF NOT EXISTS movements (
     UNIQUE KEY uq_movements_booking (booking_id),
     KEY idx_movements_parent (parent_movement_id),
     KEY idx_movements_trip_type (trip_type),
+    KEY idx_movements_car_status (car_id, status),
+    KEY idx_movements_trip_type_date (trip_type, move_date),
+    KEY idx_movements_carried (carried_from_shift_id, status),
     KEY idx_movements_receipt_no (receipt_no),
     KEY idx_movements_shift (shift_id),
     KEY idx_movements_car (car_id),
@@ -407,6 +407,43 @@ CREATE TABLE IF NOT EXISTS movement_collection_edits (
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_movement_collection_edits_user
         FOREIGN KEY (edited_by) REFERENCES users (id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Migration 19: generic owner-only alerts. Collection edits persist
+-- an alert of type 'collection_edit' with old/new snapshots in
+-- details_json; carried open movements are computed live into the
+-- same bootstrap feed (type 'carried_movement', severity 'high'
+-- when out > 12 hours) and are not stored. Supervisors never see
+-- this table's rows in bootstrap.
+CREATE TABLE IF NOT EXISTS alerts (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    type VARCHAR(50) NOT NULL,
+    severity VARCHAR(20) NOT NULL DEFAULT 'normal',
+    title VARCHAR(255) NOT NULL DEFAULT '',
+    message TEXT NULL,
+    movement_id INT UNSIGNED NULL DEFAULT NULL,
+    branch_id INT UNSIGNED NULL DEFAULT NULL,
+    shift_id INT UNSIGNED NULL DEFAULT NULL,
+    created_by INT UNSIGNED NULL DEFAULT NULL,
+    details_json TEXT NULL,
+    status ENUM('open', 'acknowledged', 'resolved') NOT NULL DEFAULT 'open',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_alerts_type_status_created (type, status, created_at),
+    KEY idx_alerts_movement (movement_id),
+    KEY idx_alerts_branch (branch_id),
+    CONSTRAINT fk_alerts_movement
+        FOREIGN KEY (movement_id) REFERENCES movements (id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_alerts_branch
+        FOREIGN KEY (branch_id) REFERENCES branches (id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_alerts_shift
+        FOREIGN KEY (shift_id) REFERENCES shifts (id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_alerts_created_by
+        FOREIGN KEY (created_by) REFERENCES users (id)
         ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1400,12 +1437,6 @@ INSERT IGNORE INTO settings (setting_key, setting_value) VALUES
     ('trip_flag_min_price_egp', '0'),
     ('trip_flag_max_speed_kmh', '140'),
     ('shift_close_photos_required', '1'),
-    -- Feature 7 smart tariff: all zero = suggestion honestly off until
-    -- the owner sets real rates in the dashboard settings card.
-    ('tariff_base_egp', '0'),
-    ('tariff_per_km_egp', '0'),
-    ('tariff_per_minute_egp', '0'),
-    ('tariff_minimum_egp', '0'),
     -- Feature 10: receivables aging alert in days. 0 = alert off until
     -- the owner sets a real limit; per-branch balance thresholds live
     -- on branches.receivables_alert_threshold_egp (also default 0/off).

@@ -75,9 +75,7 @@
  *    driver list average, a branch-scoped ratings list with comment
  *    moderation, and an owner alert for low ratings (<= 2 stars).
  *    Semantics at actionRatingsGenerate / actionRateSubmit.
- *  - Voice-notes batch (migration 18): smart tariff REMOVED (suggested
- *    price always null, no override reason, settings save ignores
- *    tariff fields; columns kept). Chained orders (end_state
+ *  - Voice-notes batch (migration 18): chained orders (end_state
  *    'outside' + parent_movement_id), shift close carries open
  *    movements to the next open shift of the branch, split payments
  *    (movement_payments lines; movements.pay_method/currency are the
@@ -86,6 +84,14 @@
  *    and tourism daily orders (daily_value, price 0). ensureV18Schema()
  *    adds the columns/tables at runtime (once per request, central
  *    dispatch) so deploy-before-migration is safe.
+ *  - Backend strengthening (migration 19): generic owner-only alerts
+ *    table (collection edits persist an alert; carried open movements
+ *    are computed into the same bootstrap feed with hoursOut and a
+ *    >12h high-severity flag), chain root/sequence on movements and
+ *    cars, bootstrap paymentEdits / freeSummary / tourismSummary /
+ *    carriedMovements, morning-report carried list, and explicit
+ *    paid-only guards on custody/revenue/commission/profitability
+ *    aggregations so free/tourism orders never leak into money.
  */
 
 date_default_timezone_set('Africa/Cairo');
@@ -647,8 +653,6 @@ function settingsValues()
              'attendance_selfie_required' => '1',
              'shift_close_photos_required' => '1',
              'trip_flag_min_price_egp' => 0.0, 'trip_flag_max_speed_kmh' => 140.0,
-             'tariff_base_egp' => 0.0, 'tariff_per_km_egp' => 0.0,
-             'tariff_per_minute_egp' => 0.0, 'tariff_minimum_egp' => 0.0,
              'receivables_aging_alert_days' => 0.0,
              'maintenance_warn_km' => 500.0, 'maintenance_warn_days' => 30.0];
     foreach (qAll("SELECT setting_key, setting_value FROM settings
@@ -658,9 +662,6 @@ function settingsValues()
                                          'shift_close_photos_required',
                                          'trip_flag_min_price_egp',
                                          'trip_flag_max_speed_kmh',
-                                         'tariff_base_egp', 'tariff_per_km_egp',
-                                         'tariff_per_minute_egp',
-                                         'tariff_minimum_egp',
                                          'receivables_aging_alert_days',
                                          'maintenance_warn_km',
                                          'maintenance_warn_days')") as $r) {
@@ -678,39 +679,6 @@ function settingsValues()
     }
     return $vals;
 }
-
-/* ------------------------------------------------------------------ smart tariff (REMOVED) */
-
-/** Smart tariff removed by owner decision (voice-notes batch): there is
- *  no suggested price any more and no override-reason requirement
- *  anywhere (movement create/close, booking, booking convert). The
- *  tariff_* settings columns and branches.tariff_multiplier are kept
- *  in the schema for history but are ignored: settings save drops
- *  tariff fields, bootstrap reports them as 0 / 1.0, and every
- *  suggestedPrice in responses is null. These stubs keep the old call
- *  sites harmless without resurrecting the behaviour. */
-function tariffEnabled($settings) { return false; }
-
-function tariffBranchMultiplier($branch) { return 1.0; }
-
-function tariffSuggestedPrice($settings, $branch, $km, $minutes) { return null; }
-
-function tariffDurationMinutes($outTime, $inTime)
-{
-    $outMin = timeToMinutes($outTime);
-    $inMin = timeToMinutes($inTime);
-    if ($outMin === null || $inMin === null) { return null; }
-    $duration = $inMin - $outMin;
-    return $duration > 0 ? $duration : null;
-}
-
-/** No override reason is ever required any more. */
-function tariffOverrideReason($b, $suggested, $price, $currency = 'EGP', $fallback = '')
-{
-    return '';
-}
-
-function tariffAuditSuffix($suggested, $price, $overrideReason) { return ''; }
 
 /* ------------------------------------------------------------------ migration 18 (voice notes) */
 
@@ -789,6 +757,43 @@ function ensureV18Schema()
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         'ALTER TABLE receivables ADD COLUMN IF NOT EXISTS casino_code VARCHAR(10) NULL DEFAULT NULL',
         'ALTER TABLE receivables ADD INDEX IF NOT EXISTS idx_receivables_movement (movement_id)',
+        // Migration 19: generic owner-only alerts (collection edits
+        // persist here; carried-movement alerts are computed live
+        // into the same bootstrap feed, never stored stale).
+        "CREATE TABLE IF NOT EXISTS alerts (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            type VARCHAR(50) NOT NULL,
+            severity VARCHAR(20) NOT NULL DEFAULT 'normal',
+            title VARCHAR(255) NOT NULL DEFAULT '',
+            message TEXT NULL,
+            movement_id INT UNSIGNED NULL DEFAULT NULL,
+            branch_id INT UNSIGNED NULL DEFAULT NULL,
+            shift_id INT UNSIGNED NULL DEFAULT NULL,
+            created_by INT UNSIGNED NULL DEFAULT NULL,
+            details_json TEXT NULL,
+            status ENUM('open', 'acknowledged', 'resolved')
+                NOT NULL DEFAULT 'open',
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_alerts_type_status_created (type, status, created_at),
+            KEY idx_alerts_movement (movement_id),
+            KEY idx_alerts_branch (branch_id),
+            CONSTRAINT fk_alerts_movement
+                FOREIGN KEY (movement_id) REFERENCES movements (id)
+                ON UPDATE CASCADE ON DELETE SET NULL,
+            CONSTRAINT fk_alerts_branch
+                FOREIGN KEY (branch_id) REFERENCES branches (id)
+                ON UPDATE CASCADE ON DELETE SET NULL,
+            CONSTRAINT fk_alerts_shift
+                FOREIGN KEY (shift_id) REFERENCES shifts (id)
+                ON UPDATE CASCADE ON DELETE SET NULL,
+            CONSTRAINT fk_alerts_created_by
+                FOREIGN KEY (created_by) REFERENCES users (id)
+                ON UPDATE CASCADE ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        'ALTER TABLE movements ADD INDEX IF NOT EXISTS idx_movements_car_status (car_id, status)',
+        'ALTER TABLE movements ADD INDEX IF NOT EXISTS idx_movements_trip_type_date (trip_type, move_date)',
+        'ALTER TABLE movements ADD INDEX IF NOT EXISTS idx_movements_carried (carried_from_shift_id, status)',
     ];
     foreach ($statements as $sql) {
         try { q($sql); } catch (Throwable $e) {
@@ -873,6 +878,571 @@ function movementTripType($r)
     return in_array($type, ['paid', 'free', 'tourism'], true) ? $type : 'paid';
 }
 
+/** Hours an OPEN movement has been out (null when closed/cancelled
+ *  or the out timestamp is unusable). > 12h is the overdue flag. */
+function movementHoursOut($r, $now = null)
+{
+    if (sstr(isset($r['status']) ? $r['status'] : '') !== 'open') {
+        return null;
+    }
+    $ts = null;
+    if (!empty($r['out_at'])) { $ts = strtotime((string)$r['out_at']); }
+    if (($ts === null || $ts === false)
+        && !empty($r['move_date']) && !empty($r['out_time'])) {
+        $ts = strtotime($r['move_date'] . ' ' . $r['out_time']);
+    }
+    if ($ts === null || $ts === false) { return null; }
+    if ($now === null) { $now = time(); }
+    return round(max(0, $now - $ts) / 3600, 2);
+}
+
+/** Chain position of a movement: root id, 1-based sequence inside its
+ *  chain, whether it belongs to a chain at all (has a parent or a
+ *  non-cancelled child), and the full chain length. The parent map is
+ *  loaded once per request; cycles in legacy data are cut off. */
+function chainInfoForMovement($r)
+{
+    static $parents = null;
+    static $children = null;
+    $id = isset($r['id']) ? (int)$r['id'] : 0;
+    $parentId = isset($r['parent_movement_id'])
+        && $r['parent_movement_id'] !== null
+        ? (int)$r['parent_movement_id'] : null;
+    if ($parents === null) {
+        $parents = [];
+        $children = [];
+        if (movementColumnExists('parent_movement_id')) {
+            try {
+                foreach (qAll("SELECT id, parent_movement_id FROM movements
+                               WHERE status <> 'cancelled'") as $row) {
+                    $pid = $row['parent_movement_id'] === null
+                        ? null : (int)$row['parent_movement_id'];
+                    $parents[(int)$row['id']] = $pid;
+                    if ($pid !== null) { $children[$pid][] = (int)$row['id']; }
+                }
+            } catch (Throwable $e) {
+                error_log('travitell chainInfo: ' . $e->getMessage());
+                $parents = [];
+                $children = [];
+            }
+        }
+    }
+    if ($id > 0 && !array_key_exists($id, $parents)) {
+        // Just-inserted movement in this request: trust the row given.
+        $parents[$id] = $parentId;
+        if ($parentId !== null) { $children[$parentId][] = $id; }
+    }
+    $root = $id;
+    $seq = 1;
+    $seen = [$id => true];
+    $cursor = $id;
+    while (isset($parents[$cursor]) && $parents[$cursor] !== null) {
+        $next = (int)$parents[$cursor];
+        if (isset($seen[$next])) { break; }
+        $seen[$next] = true;
+        $root = $next;
+        $seq++;
+        $cursor = $next;
+        if ($seq > 1000) { break; }
+    }
+    // Full chain length: every non-cancelled descendant of the root.
+    $length = 0;
+    $stack = [$root];
+    $counted = [];
+    while (!empty($stack)) {
+        $cur = array_pop($stack);
+        if (isset($counted[$cur])) { continue; }
+        $counted[$cur] = true;
+        $length++;
+        if (isset($children[$cur])) {
+            foreach ($children[$cur] as $childId) { $stack[] = $childId; }
+        }
+        if ($length > 1000) { break; }
+    }
+    $hasChild = isset($children[$id]) && !empty($children[$id]);
+    $effectiveParent = $parentId !== null ? $parentId
+        : (isset($parents[$id]) ? $parents[$id] : null);
+    return [
+        'chainRootId' => $id > 0 ? (string)$root : null,
+        'chainSeq'    => $seq,
+        'isChained'   => $effectiveParent !== null || $hasChild,
+        'chainLength' => max($length, $seq),
+    ];
+}
+
+/** The pending chain parent for a car: its latest non-cancelled
+ *  movement when that movement ended at the customer ('outside') and
+ *  no chained child exists yet. A new movement for such a car chains
+ *  from it even when the client forgot parent_movement_id, so the
+ *  chain (and its km continuity) can never silently break. */
+function pendingChainParent($carId)
+{
+    if (!movementColumnExists('parent_movement_id')
+        || !movementColumnExists('end_state')) {
+        return null;
+    }
+    $latest = qOne("SELECT * FROM movements
+                    WHERE car_id = ? AND status <> 'cancelled'
+                    ORDER BY id DESC LIMIT 1", [(int)$carId]);
+    if ($latest === null || $latest['status'] !== 'closed'
+        || !isset($latest['end_state']) || $latest['end_state'] !== 'outside') {
+        return null;
+    }
+    $child = qOne("SELECT id FROM movements
+                   WHERE parent_movement_id = ? AND status <> 'cancelled'
+                   LIMIT 1", [(int)$latest['id']]);
+    return $child === null ? $latest : null;
+}
+
+/** Collection-edit count per movement, loaded once per request. */
+function collectionEditCountForMovement($movementId)
+{
+    static $counts = null;
+    if ($counts === null) {
+        $counts = [];
+        if (v18TableExists('movement_collection_edits')) {
+            try {
+                foreach (qAll('SELECT movement_id, COUNT(*) AS edit_count
+                               FROM movement_collection_edits
+                               GROUP BY movement_id') as $row) {
+                    $counts[(int)$row['movement_id']] = (int)$row['edit_count'];
+                }
+            } catch (Throwable $e) {
+                error_log('travitell editCounts: ' . $e->getMessage());
+                $counts = [];
+            }
+        }
+    }
+    return isset($counts[(int)$movementId]) ? $counts[(int)$movementId] : 0;
+}
+
+/** Persist an owner-only alert (alerts table, migration 19). Caller
+ *  holds the transaction. Returns the alert id, or null when the
+ *  table is unavailable (the audit log still records the event, so a
+ *  missing table never blocks the underlying operation). */
+function createOwnerAlert($type, $severity, $title, $message, $movementId,
+                          $branchId, $shiftId, $createdBy, $details = null)
+{
+    if (!v18TableExists('alerts')) { return null; }
+    try {
+        q('INSERT INTO alerts
+             (type, severity, title, message, movement_id, branch_id,
+              shift_id, created_by, details_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [$type, $severity, mb_substr($title, 0, 255), $message,
+           $movementId === null ? null : (int)$movementId,
+           $branchId === null ? null : (int)$branchId,
+           $shiftId === null ? null : (int)$shiftId,
+           $createdBy === null ? null : (int)$createdBy,
+           $details === null ? null
+               : json_encode($details, JSON_UNESCAPED_UNICODE)]);
+        return (int)db()->lastInsertId();
+    } catch (Throwable $e) {
+        error_log('travitell createOwnerAlert: ' . $e->getMessage());
+        return null;
+    }
+}
+
+/** Carried open movements: still open after their origin shift closed
+ *  (carried_from_shift_id set, or still sitting in a closed shift
+ *  waiting for the next one). $scopeIds null = all branches.
+ *  Shaped for bootstrap alerts, bootstrap carriedMovements and the
+ *  morning report; overdue = out more than 12 hours. */
+function carriedOpenMovements($scopeIds = null)
+{
+    if (!movementColumnExists('carried_from_shift_id')) { return []; }
+    $params = [];
+    $scope = '';
+    if ($scopeIds !== null) {
+        if (empty($scopeIds)) { return []; }
+        $scope = ' AND s.branch_id IN (' . inPlaceholders($scopeIds) . ')';
+        $params = $scopeIds;
+    }
+    $rows = qAll(
+        "SELECT m.*, s.branch_id AS branch_id, s.serial AS shift_serial,
+                s.status AS shift_status, s.supervisor_id AS supervisor_id,
+                sup.name AS supervisor_name, b.name AS branch_name,
+                c.plate AS plate, c.model AS model, d.name AS driver_name
+         FROM movements m
+         JOIN shifts s ON s.id = m.shift_id
+         JOIN branches b ON b.id = s.branch_id
+         JOIN cars c ON c.id = m.car_id
+         JOIN drivers d ON d.id = m.driver_id
+         LEFT JOIN users sup ON sup.id = s.supervisor_id
+         WHERE m.status = 'open'
+           AND (m.carried_from_shift_id IS NOT NULL OR s.status = 'closed')"
+        . $scope . ' ORDER BY m.out_at, m.id', $params);
+    $now = time();
+    $out = [];
+    foreach ($rows as $r) {
+        $hoursOut = movementHoursOut($r, $now);
+        $overdue = $hoursOut !== null && $hoursOut > 12;
+        $chain = chainInfoForMovement($r);
+        $out[] = [
+            'movementId' => sid($r['id']),
+            'shiftId'    => sid($r['shift_id']),
+            'shiftSerial' => (int)$r['shift_serial'],
+            'shiftStatus' => sstr($r['shift_status']),
+            'carriedFromShiftId' => isset($r['carried_from_shift_id'])
+                ? sid($r['carried_from_shift_id']) : null,
+            'branchId'   => sid($r['branch_id']),
+            'branchName' => sstr($r['branch_name']),
+            'carId'      => sid($r['car_id']),
+            'plate'      => sstr($r['plate']),
+            'model'      => sstr($r['model']),
+            'driverId'   => sid($r['driver_id']),
+            'driverName' => sstr($r['driver_name']),
+            'supervisorId' => sid($r['supervisor_id']),
+            'supervisorName' => sstr($r['supervisor_name']),
+            'date'       => dstr($r['move_date']),
+            'outTime'    => tstr($r['out_time']),
+            'outAt'      => empty($r['out_at']) ? null : (string)$r['out_at'],
+            'from'       => sstr($r['from_place']),
+            'to'         => sstr($r['to_place']),
+            'lastLocation' => sstr($r['to_place']) !== ''
+                ? sstr($r['to_place']) : null,
+            'tripType'   => movementTripType($r),
+            'chainRootId' => $chain['chainRootId'],
+            'chainSeq'   => $chain['chainSeq'],
+            'isChained'  => $chain['isChained'],
+            'hoursOut'   => $hoursOut === null ? null : num0($hoursOut),
+            'overdue'    => $overdue,
+            'severity'   => $overdue ? 'high' : 'normal',
+        ];
+    }
+    return $out;
+}
+
+/** Bootstrap owner-alert feed: OWNER ONLY (supervisors and maintenance
+ *  always receive an empty list, whatever permissions they hold).
+ *  Persisted alerts (collection edits, newest first, unresolved) plus
+ *  live-computed carried-movement alerts, overdue (>12h) first. */
+function ownerAlertsForBootstrap($user)
+{
+    if (!isOwner($user)) { return []; }
+    $alerts = [];
+    foreach (carriedOpenMovements(null) as $cm) {
+        $alerts[] = [
+            'id'         => 'carried-' . $cm['movementId'],
+            'type'       => 'carried_movement',
+            'severity'   => $cm['severity'],
+            'title'      => 'حركة مرحّلة لسه مفتوحة — سيارة ' . $cm['plate'],
+            'message'    => 'السيارة ' . $cm['plate'] . ' (' . $cm['branchName']
+                . ') بره من ' . num0($cm['hoursOut']) . ' ساعة'
+                . ($cm['to'] !== '' ? ' — إلى ' . $cm['to'] : '')
+                . ' — السائق ' . $cm['driverName'],
+            'movementId' => $cm['movementId'],
+            'branchId'   => $cm['branchId'],
+            'branchName' => $cm['branchName'],
+            'shiftId'    => $cm['shiftId'],
+            'carriedFromShiftId' => $cm['carriedFromShiftId'],
+            'carId'      => $cm['carId'],
+            'plate'      => $cm['plate'],
+            'driverId'   => $cm['driverId'],
+            'driverName' => $cm['driverName'],
+            'hoursOut'   => $cm['hoursOut'],
+            'overdue'    => $cm['overdue'],
+            'status'     => 'open',
+            'createdBy'  => null,
+            'createdByName' => '',
+            'reason'     => null,
+            'old'        => null,
+            'new'        => null,
+            'createdAt'  => $cm['outAt'],
+        ];
+    }
+    if (v18TableExists('alerts')) {
+        try {
+            foreach (qAll("SELECT a.*, b.name AS branch_name,
+                                  u.name AS created_by_name,
+                                  c.plate AS plate, m.car_id AS car_id,
+                                  m.driver_id AS driver_id,
+                                  d.name AS driver_name
+                           FROM alerts a
+                           LEFT JOIN branches b ON b.id = a.branch_id
+                           LEFT JOIN users u ON u.id = a.created_by
+                           LEFT JOIN movements m ON m.id = a.movement_id
+                           LEFT JOIN cars c ON c.id = m.car_id
+                           LEFT JOIN drivers d ON d.id = m.driver_id
+                           WHERE a.status <> 'resolved'
+                           ORDER BY a.id DESC LIMIT 100") as $r) {
+                $details = isset($r['details_json'])
+                    && $r['details_json'] !== null
+                    ? json_decode((string)$r['details_json'], true) : null;
+                if (!is_array($details)) { $details = []; }
+                $alerts[] = [
+                    'id'         => sid($r['id']),
+                    'type'       => sstr($r['type']),
+                    'severity'   => sstr($r['severity']) !== ''
+                        ? sstr($r['severity']) : 'normal',
+                    'title'      => sstr($r['title']),
+                    'message'    => isset($r['message'])
+                        && $r['message'] !== null ? sstr($r['message']) : '',
+                    'movementId' => isset($r['movement_id'])
+                        ? sid($r['movement_id']) : null,
+                    'branchId'   => isset($r['branch_id'])
+                        ? sid($r['branch_id']) : null,
+                    'branchName' => sstr(isset($r['branch_name'])
+                        ? $r['branch_name'] : ''),
+                    'shiftId'    => isset($r['shift_id'])
+                        ? sid($r['shift_id']) : null,
+                    'carriedFromShiftId' => null,
+                    'carId'      => isset($r['car_id'])
+                        ? sid($r['car_id']) : null,
+                    'plate'      => sstr(isset($r['plate']) ? $r['plate'] : ''),
+                    'driverId'   => isset($r['driver_id'])
+                        ? sid($r['driver_id']) : null,
+                    'driverName' => sstr(isset($r['driver_name'])
+                        ? $r['driver_name'] : ''),
+                    'hoursOut'   => null,
+                    'overdue'    => false,
+                    'status'     => sstr($r['status']),
+                    'createdBy'  => isset($r['created_by'])
+                        ? sid($r['created_by']) : null,
+                    'createdByName' => sstr(isset($r['created_by_name'])
+                        ? $r['created_by_name'] : ''),
+                    'reason'     => isset($details['reason'])
+                        ? sstr($details['reason']) : null,
+                    'old'        => isset($details['old'])
+                        && is_array($details['old']) ? $details['old'] : null,
+                    'new'        => isset($details['new'])
+                        && is_array($details['new']) ? $details['new'] : null,
+                    'createdAt'  => isset($r['created_at'])
+                        ? (string)$r['created_at'] : null,
+                ];
+            }
+        } catch (Throwable $e) {
+            error_log('travitell ownerAlerts: ' . $e->getMessage());
+        }
+    }
+    // High severity first, then newest.
+    usort($alerts, function ($a, $b) {
+        $rank = ['high' => 0, 'normal' => 1, 'low' => 2];
+        $ra = isset($rank[$a['severity']]) ? $rank[$a['severity']] : 1;
+        $rb = isset($rank[$b['severity']]) ? $rank[$b['severity']] : 1;
+        if ($ra !== $rb) { return $ra <=> $rb; }
+        return strcmp((string)$b['createdAt'], (string)$a['createdAt']);
+    });
+    return $alerts;
+}
+
+/** Bootstrap collection-edit feed: owner sees all recent edits, a
+ *  supervisor only edits he made himself, maintenance none. */
+function paymentEditsForBootstrap($user)
+{
+    if (isMaintenance($user) || !v18TableExists('movement_collection_edits')) {
+        return [];
+    }
+    $where = '';
+    $params = [];
+    if (!isOwner($user)) {
+        $where = ' WHERE e.edited_by = ?';
+        $params[] = (int)$user['id'];
+    }
+    $out = [];
+    try {
+        foreach (qAll('SELECT e.*, u.name AS edited_by_name,
+                              m.shift_id AS shift_id, m.car_id AS car_id,
+                              m.driver_id AS driver_id,
+                              s.branch_id AS branch_id,
+                              b.name AS branch_name, c.plate AS plate,
+                              d.name AS driver_name
+                       FROM movement_collection_edits e
+                       JOIN movements m ON m.id = e.movement_id
+                       JOIN shifts s ON s.id = m.shift_id
+                       JOIN branches b ON b.id = s.branch_id
+                       JOIN cars c ON c.id = m.car_id
+                       JOIN drivers d ON d.id = m.driver_id
+                       LEFT JOIN users u ON u.id = e.edited_by'
+                      . $where . ' ORDER BY e.id DESC LIMIT 100',
+                      $params) as $r) {
+            $old = isset($r['old_json']) && $r['old_json'] !== null
+                ? json_decode((string)$r['old_json'], true) : null;
+            $new = isset($r['new_json']) && $r['new_json'] !== null
+                ? json_decode((string)$r['new_json'], true) : null;
+            $out[] = [
+                'id'           => sid($r['id']),
+                'movementId'   => sid($r['movement_id']),
+                'shiftId'      => sid($r['shift_id']),
+                'branchId'     => sid($r['branch_id']),
+                'branchName'   => sstr($r['branch_name']),
+                'carId'        => sid($r['car_id']),
+                'plate'        => sstr($r['plate']),
+                'driverId'     => sid($r['driver_id']),
+                'driverName'   => sstr($r['driver_name']),
+                'editedBy'     => isset($r['edited_by'])
+                    ? sid($r['edited_by']) : null,
+                'editedByName' => sstr(isset($r['edited_by_name'])
+                    ? $r['edited_by_name'] : ''),
+                'reason'       => sstr($r['reason']),
+                'old'          => is_array($old) ? $old : null,
+                'new'          => is_array($new) ? $new : null,
+                'custodyNote'  => isset($r['custody_note'])
+                    && $r['custody_note'] !== null
+                    ? sstr($r['custody_note']) : null,
+                'createdAt'    => isset($r['created_at'])
+                    ? (string)$r['created_at'] : null,
+            ];
+        }
+    } catch (Throwable $e) {
+        error_log('travitell paymentEdits: ' . $e->getMessage());
+        return [];
+    }
+    return $out;
+}
+
+/** Branch scope for the monthly free/tourism summaries: owner all,
+ *  supervisor linked branches, maintenance none (empty list). */
+function summaryScopeIds($user)
+{
+    if (isOwner($user)) { return null; }
+    if (isMaintenance($user)) { return []; }
+    return $user['branch_ids'];
+}
+
+/** Current-month free orders by beneficiary (count + km). Count is
+ *  every non-cancelled free order of the month; km sums closed ones
+ *  with a valid odometer pair. Never revenue: price/commission are
+ *  forced to 0 at create/close and every money aggregation is
+ *  paid-only (paidTripClause / tripType checks). */
+function freeSummaryForUser($user)
+{
+    $month = date('Y-m');
+    $summary = ['month' => $month, 'totalCount' => 0, 'openCount' => 0,
+                'closedCount' => 0, 'totalKm' => 0, 'byBeneficiary' => []];
+    $scopeIds = summaryScopeIds($user);
+    if (($scopeIds !== null && empty($scopeIds))
+        || !movementColumnExists('trip_type')
+        || !movementColumnExists('beneficiary')) {
+        return $summary;
+    }
+    $params = [$month . '-01', date('Y-m-t')];
+    $scope = '';
+    if ($scopeIds !== null) {
+        $scope = ' AND s.branch_id IN (' . inPlaceholders($scopeIds) . ')';
+        $params = array_merge($params, $scopeIds);
+    }
+    $byBeneficiary = [];
+    foreach (qAll("SELECT COALESCE(NULLIF(TRIM(m.beneficiary), ''), '—')
+                          AS beneficiary,
+                          COUNT(*) AS order_count,
+                          SUM(m.status = 'open') AS open_count,
+                          SUM(m.status = 'closed') AS closed_count,
+                          COALESCE(SUM(CASE WHEN m.status = 'closed'
+                                            AND m.km_in IS NOT NULL
+                                            AND m.km_in >= m.km_out
+                                       THEN m.km_in - m.km_out ELSE 0 END), 0)
+                              AS km
+                   FROM movements m JOIN shifts s ON s.id = m.shift_id
+                   WHERE m.trip_type = 'free' AND m.status <> 'cancelled'
+                     AND m.move_date BETWEEN ? AND ?" . $scope . "
+                   GROUP BY beneficiary
+                   ORDER BY order_count DESC, beneficiary", $params) as $r) {
+        $entry = [
+            'beneficiary' => sstr($r['beneficiary']),
+            'count'       => (int)$r['order_count'],
+            'openCount'   => (int)$r['open_count'],
+            'closedCount' => (int)$r['closed_count'],
+            'km'          => num0(round((float)$r['km'], 1)),
+        ];
+        $byBeneficiary[] = $entry;
+        $summary['totalCount'] += $entry['count'];
+        $summary['openCount'] += $entry['openCount'];
+        $summary['closedCount'] += $entry['closedCount'];
+        $summary['totalKm'] = round($summary['totalKm'] + (float)$r['km'], 1);
+    }
+    $summary['totalKm'] = num0($summary['totalKm']);
+    $summary['byBeneficiary'] = $byBeneficiary;
+    return $summary;
+}
+
+/** Current-month tourism daily orders: total daily value, count, and
+ *  per-car / per-driver breakdowns (non-cancelled). daily_value is a
+ *  memo value only — tourism price/commission stay 0 and no money
+ *  aggregation includes it. */
+function tourismSummaryForUser($user)
+{
+    $month = date('Y-m');
+    $summary = ['month' => $month, 'totalValue' => 0, 'count' => 0,
+                'openCount' => 0, 'closedCount' => 0,
+                'perCar' => [], 'perDriver' => []];
+    $scopeIds = summaryScopeIds($user);
+    if (($scopeIds !== null && empty($scopeIds))
+        || !movementColumnExists('trip_type')
+        || !movementColumnExists('daily_value')) {
+        return $summary;
+    }
+    $params = [$month . '-01', date('Y-m-t')];
+    $scope = '';
+    if ($scopeIds !== null) {
+        $scope = ' AND s.branch_id IN (' . inPlaceholders($scopeIds) . ')';
+        $params = array_merge($params, $scopeIds);
+    }
+    $where = " WHERE m.trip_type = 'tourism' AND m.status <> 'cancelled'
+                AND m.move_date BETWEEN ? AND ?" . $scope;
+    $base = ' FROM movements m JOIN shifts s ON s.id = m.shift_id' . $where;
+    $total = qOne('SELECT COUNT(*) AS order_count,'
+                  . " SUM(m.status = 'open') AS open_count,"
+                  . " SUM(m.status = 'closed') AS closed_count,"
+                  . ' COALESCE(SUM(m.daily_value), 0) AS total_value'
+                  . $base, $params);
+    if ($total !== null) {
+        $summary['count'] = (int)$total['order_count'];
+        $summary['openCount'] = (int)$total['open_count'];
+        $summary['closedCount'] = (int)$total['closed_count'];
+        $summary['totalValue'] = num0(round((float)$total['total_value'], 2));
+    }
+    foreach (qAll('SELECT m.car_id, c.plate, c.model, COUNT(*) AS order_count,'
+                  . ' COALESCE(SUM(m.daily_value), 0) AS total_value'
+                  . ' FROM movements m JOIN shifts s ON s.id = m.shift_id'
+                  . ' JOIN cars c ON c.id = m.car_id' . $where
+                  . ' GROUP BY m.car_id, c.plate, c.model'
+                  . ' ORDER BY total_value DESC, order_count DESC', $params) as $r) {
+        $summary['perCar'][] = [
+            'carId'      => sid($r['car_id']),
+            'plate'      => sstr($r['plate']),
+            'model'      => sstr($r['model']),
+            'count'      => (int)$r['order_count'],
+            'totalValue' => num0(round((float)$r['total_value'], 2)),
+        ];
+    }
+    foreach (qAll('SELECT m.driver_id, d.name AS driver_name,'
+                  . ' COUNT(*) AS order_count,'
+                  . ' COALESCE(SUM(m.daily_value), 0) AS total_value'
+                  . ' FROM movements m JOIN shifts s ON s.id = m.shift_id'
+                  . ' JOIN drivers d ON d.id = m.driver_id' . $where
+                  . ' GROUP BY m.driver_id, d.name'
+                  . ' ORDER BY total_value DESC, order_count DESC', $params) as $r) {
+        $summary['perDriver'][] = [
+            'driverId'   => sid($r['driver_id']),
+            'driverName' => sstr($r['driver_name']),
+            'count'      => (int)$r['order_count'],
+            'totalValue' => num0(round((float)$r['total_value'], 2)),
+        ];
+    }
+    return $summary;
+}
+
+/** Other non-cancelled tourism orders for the same car + date
+ *  (duplicate daily entry warning; allowed, never silently merged). */
+function tourismDuplicateIds($carId, $date, $excludeMovementId = null)
+{
+    if (!movementColumnExists('trip_type')) { return []; }
+    $sql = "SELECT id FROM movements
+            WHERE car_id = ? AND move_date = ? AND trip_type = 'tourism'
+              AND status <> 'cancelled'";
+    $params = [(int)$carId, $date];
+    if ($excludeMovementId !== null) {
+        $sql .= ' AND id <> ?';
+        $params[] = (int)$excludeMovementId;
+    }
+    $ids = [];
+    foreach (qAll($sql . ' ORDER BY id', $params) as $r) {
+        $ids[] = (string)(int)$r['id'];
+    }
+    return $ids;
+}
+
 function casinoCodesAllowed()
 {
     $allowed = ['RHC', 'LCC', 'RCC', 'KQC'];
@@ -887,17 +1457,19 @@ function casinoCodesAllowed()
  *  absent payments fall back to the single legacy pay/currency/casino
  *  triple. Rules: line amounts > 0 and sum to $price (±0.01); only
  *  cash may be USD/EUR (non-cash is EGP only); casino lines need a
- *  valid casino code; a room-rule branch forces one single room EGP
- *  line for the whole price whatever was sent. */
+ *  valid casino code; a room-rule branch forces EVERY line to
+ *  room/EGP (split amounts are kept, methods/currencies/casino codes
+ *  are discarded) and the sum must still equal the price. */
 function parseMovementPayments($b, $price, $branch, $fallbackPay, $fallbackCurrency, $fallbackCasino)
 {
     $price = round((float)$price, 2);
-    if (isset($branch['pay_rule']) && $branch['pay_rule'] === 'room') {
-        return [['method' => 'room', 'currency' => 'EGP',
-                 'amount' => $price, 'casino_code' => null]];
-    }
+    $roomOnly = isset($branch['pay_rule']) && $branch['pay_rule'] === 'room';
     $raw = inp($b, ['payments', 'paymentLines', 'payment_lines'], null);
     if ($raw === null) {
+        if ($roomOnly) {
+            return [['method' => 'room', 'currency' => 'EGP',
+                     'amount' => $price, 'casino_code' => null]];
+        }
         $pay = sstr($fallbackPay) !== '' ? sstr($fallbackPay) : 'cash';
         $currency = sstr($fallbackCurrency) !== '' ? sstr($fallbackCurrency) : 'EGP';
         if ($pay !== 'cash') { $currency = 'EGP'; }
@@ -922,23 +1494,30 @@ function parseMovementPayments($b, $price, $branch, $fallbackPay, $fallbackCurre
     foreach ($raw as $item) {
         if (!is_array($item)) { failValidation('بند دفع غير صالح'); }
         $method = vEnum($item, ['method', 'pay_method', 'pay'], 'طريقة الدفع',
-                        ['cash', 'visa', 'hotel', 'casino', 'room'], true);
+                        ['cash', 'visa', 'hotel', 'casino', 'room'],
+                        !$roomOnly, $roomOnly ? 'room' : null);
         $amount = vNum($item, ['amount', 'value'], 'مبلغ بند الدفع', true, 0, 100000000);
         if ($amount <= 0) { failValidation('مبلغ كل بند دفع يجب أن يكون أكبر من صفر'); }
         $currency = vEnum($item, ['currency'], 'عملة بند الدفع',
                           ['EGP', 'USD', 'EUR'], false, 'EGP');
-        if ($method !== 'cash' && $currency !== 'EGP') {
-            failValidation('الدفع غير النقدي بالجنيه فقط — العملات الأجنبية كاش فقط');
-        }
         $casino = vStr($item, ['casino_code', 'casinoCode', 'casino'],
                        'كود الكازينو', false, 20, '');
         $casino = $casino === '' ? null : strtoupper($casino);
-        if ($method === 'casino') {
+        if ($roomOnly) {
+            // Room-charge branch: every split line becomes room/EGP,
+            // whatever method/currency/casino code was sent.
+            $method = 'room';
+            $currency = 'EGP';
+            $casino = null;
+        } elseif ($method !== 'cash' && $currency !== 'EGP') {
+            failValidation('الدفع غير النقدي بالجنيه فقط — العملات الأجنبية كاش فقط');
+        }
+        if (!$roomOnly && $method === 'casino') {
             if ($casino === null) { failValidation('كود الكازينو مطلوب لبند دفع الكازينو'); }
             if (!in_array($casino, casinoCodesAllowed(), true)) {
                 failValidation('كود الكازينو غير صالح: ' . $casino);
             }
-        } else {
+        } elseif (!$roomOnly) {
             $casino = null;
         }
         $lines[] = ['method' => $method, 'currency' => $currency,
@@ -1210,9 +1789,6 @@ function shapeMovement($r, $withBranch = false, $includeTripFlags = false,
         'estimatedDurationMinutes' => isset($r['estimated_duration_minutes'])
             && $r['estimated_duration_minutes'] !== null
             ? (int)$r['estimated_duration_minutes'] : null,
-        // Smart tariff removed: never surface a stored legacy suggestion.
-        'suggestedPrice' => null,
-        'overrideReason' => '',
         'currency'     => sstr($r['currency']) !== '' ? sstr($r['currency']) : 'EGP',
         'pay'          => sstr($r['pay_method']),
         'casino'       => sstr($r['casino_code']),
@@ -1236,6 +1812,25 @@ function shapeMovement($r, $withBranch = false, $includeTripFlags = false,
         'commissionRate' => isset($r['commission_rate']) ? num($r['commission_rate']) : null,
         'commissionAmount' => isset($r['commission_amount']) ? num($r['commission_amount']) : null,
     ];
+    // Chain + carry-over + collection-edit summary (migration 19).
+    $chain = chainInfoForMovement($r);
+    $endedOutside = isset($r['end_state']) && $r['end_state'] === 'outside';
+    $hoursOut = movementHoursOut($r);
+    $editCount = $editsMap !== null
+        ? (isset($editsMap[(int)$r['id']]) ? count($editsMap[(int)$r['id']]) : 0)
+        : collectionEditCountForMovement((int)$r['id']);
+    $m['chainRootId'] = $chain['chainRootId'];
+    $m['chainSeq'] = $chain['chainSeq'];
+    $m['chainLength'] = $chain['chainLength'];
+    $m['isChained'] = $chain['isChained'];
+    $m['endedOutside'] = $endedOutside;
+    $m['lastLocation'] = ($endedOutside || $m['status'] === 'open')
+        && sstr($r['to_place']) !== '' ? sstr($r['to_place']) : null;
+    $m['isCarried'] = $m['carriedFromShiftId'] !== null;
+    $m['hoursOut'] = $hoursOut === null ? null : num0($hoursOut);
+    $m['overdue'] = $hoursOut !== null && $hoursOut > 12;
+    $m['editCount'] = $editCount;
+    $m['collectionEdited'] = $m['collectionEdited'] || $editCount > 0;
     // Split payment lines (bulk map when the caller preloaded them;
     // legacy closed movements synthesize one line from pay/price).
     if ($paymentsMap !== null) {
@@ -1609,8 +2204,6 @@ function actionBootstrap($user)
             'supervisor' => '—',
             'target'     => num0($r['daily_target']),
             'payRule'    => sstr($r['pay_rule']) !== '' ? sstr($r['pay_rule']) : 'all',
-            // Smart tariff removed: always neutral.
-            'tariffMultiplier' => 1.0,
             'receivablesAlertThreshold' => isset($r['receivables_alert_threshold_egp'])
                 ? num0($r['receivables_alert_threshold_egp']) : 0,
             'latitude'   => isset($r['latitude']) && $r['latitude'] !== null ? (float)$r['latitude'] : null,
@@ -1631,7 +2224,68 @@ function actionBootstrap($user)
         : (empty($myBranches) ? [] : qAll(
             'SELECT * FROM cars WHERE branch_id IN (' . inPlaceholders($myBranches) . ') ORDER BY id',
             $myBranches));
+    // Live car state (migration 19): one open movement per car is
+    // enforced at create/convert; a car whose latest movement ended
+    // at the customer is still out until the chained order returns.
+    $carState = [];
+    $bootstrapCarIds = [];
+    foreach ($carRows as $r) { $bootstrapCarIds[] = (int)$r['id']; }
+    if (!empty($bootstrapCarIds)) {
+        try {
+            $latestByCar = [];
+            $openByCar = [];
+            foreach (qAll("SELECT id, car_id, status, end_state, to_place,
+                                  parent_movement_id
+                           FROM movements
+                           WHERE car_id IN (" . inPlaceholders($bootstrapCarIds) . ")
+                             AND status <> 'cancelled'
+                           ORDER BY id DESC", $bootstrapCarIds) as $mr) {
+                $cid = (int)$mr['car_id'];
+                if (!isset($latestByCar[$cid])) { $latestByCar[$cid] = $mr; }
+                if ($mr['status'] === 'open' && !isset($openByCar[$cid])) {
+                    $openByCar[$cid] = $mr;
+                }
+            }
+            foreach ($bootstrapCarIds as $cid) {
+                $open = isset($openByCar[$cid]) ? $openByCar[$cid] : null;
+                $latest = isset($latestByCar[$cid]) ? $latestByCar[$cid] : null;
+                $endedOutside = $open === null && $latest !== null
+                    && $latest['status'] === 'closed'
+                    && isset($latest['end_state'])
+                    && $latest['end_state'] === 'outside';
+                $current = $open !== null ? $open
+                    : ($endedOutside ? $latest : null);
+                $chain = $current !== null
+                    ? chainInfoForMovement($current) : null;
+                $carState[$cid] = [
+                    'isOut' => $current !== null,
+                    'endedOutside' => $endedOutside,
+                    'openMovementId' => $open === null
+                        ? null : sid($open['id']),
+                    'lastLocation' => $maint || $current === null
+                        || sstr($current['to_place']) === ''
+                        ? null : sstr($current['to_place']),
+                    'chainRootId' => $chain === null
+                        ? null : $chain['chainRootId'],
+                    'chainCount' => $chain === null
+                        ? 0 : $chain['chainLength'],
+                    'chainSeq' => $chain === null ? 0 : $chain['chainSeq'],
+                    'isChained' => $chain === null
+                        ? false : $chain['isChained'],
+                ];
+            }
+        } catch (Throwable $e) {
+            error_log('travitell bootstrap carState: ' . $e->getMessage());
+            $carState = [];
+        }
+    }
     foreach ($carRows as $r) {
+        $state = isset($carState[(int)$r['id']]) ? $carState[(int)$r['id']] : [
+            'isOut' => false, 'endedOutside' => false,
+            'openMovementId' => null, 'lastLocation' => null,
+            'chainRootId' => null, 'chainCount' => 0, 'chainSeq' => 0,
+            'isChained' => false,
+        ];
         $cars[] = [
             'id'            => sid($r['id']),
             'plate'         => sstr($r['plate']),
@@ -1652,6 +2306,14 @@ function actionBootstrap($user)
                 isset($r['insurance_exp']) ? $r['insurance_exp'] : null,
                 $settings),
             'isActive'      => (int)$r['is_active'] === 1,
+            'isOut'         => $state['isOut'],
+            'endedOutside'  => $state['endedOutside'],
+            'openMovementId' => $state['openMovementId'],
+            'lastLocation'  => $state['lastLocation'],
+            'chainRootId'   => $state['chainRootId'],
+            'chainCount'    => $state['chainCount'],
+            'chainSeq'      => $state['chainSeq'],
+            'isChained'     => $state['isChained'],
         ];
     }
 
@@ -1982,12 +2644,14 @@ function actionBootstrap($user)
                               ON r.party_type = \'casino\'
                              AND cb.type = \'casino\'
                              AND cb.code = ' . $recvCasino;
+        // Paid orders only: free/tourism never carry a receivable.
+        $recvSelect .= ' WHERE 1 = 1' . paidTripClause('m');
         if ($owner) {
             $recvRows = qAll($recvSelect . ' ORDER BY r.id');
         } elseif (!empty($myBranches)) {
             $recvRows = qAll($recvSelect
-                . ' WHERE r.branch_id IN (' . inPlaceholders($myBranches) . ')'
-                . ' OR COALESCE(cb.id, r.branch_id) IN (' . inPlaceholders($myBranches) . ')'
+                . ' AND (r.branch_id IN (' . inPlaceholders($myBranches) . ')'
+                . ' OR COALESCE(cb.id, r.branch_id) IN (' . inPlaceholders($myBranches) . '))'
                 . ' ORDER BY r.id',
                 array_merge($myBranches, $myBranches));
         } else {
@@ -2120,11 +2784,6 @@ function actionBootstrap($user)
             'shiftClosePhotosRequired' => $settings['shift_close_photos_required'] === '1',
             'tripFlagMinPrice' => num0($settings['trip_flag_min_price_egp']),
             'tripFlagMaxSpeed' => num0($settings['trip_flag_max_speed_kmh']),
-            // Smart tariff removed: reported as 0 (columns kept, ignored).
-            'tariffBase' => 0,
-            'tariffPerKm' => 0,
-            'tariffPerMinute' => 0,
-            'tariffMinimum' => 0,
             'recvAgingAlertDays' => num0($settings['receivables_aging_alert_days']),
             'maintWarnKm' => num0($settings['maintenance_warn_km']),
             'maintWarnDays' => num0($settings['maintenance_warn_days']),
@@ -2138,6 +2797,14 @@ function actionBootstrap($user)
         'shifts'      => $shifts,
         'movements'   => $movements,
         'tourismDaily' => $tourismDaily,
+        // Migration 19: owner-only alert feed (collection edits +
+        // carried movements); supervisors/maintenance get [].
+        'alerts' => ownerAlertsForBootstrap($user),
+        'carriedMovements' => $maint ? []
+            : carriedOpenMovements($owner ? null : $myBranches),
+        'paymentEdits' => paymentEditsForBootstrap($user),
+        'freeSummary' => freeSummaryForUser($user),
+        'tourismSummary' => tourismSummaryForUser($user),
         'odometerAlerts' => odometerAlertsForUser($user),
         'tripFlags' => tripFlagsForUser($user),
         'userDevices' => userDevicesForUser($user),
@@ -3417,6 +4084,13 @@ function morningShareText($d)
         $alertParts[] = 'صيانة دورية مستحقة '
             . (int)$alerts['maintenanceDue']['count'] . ' سيارة';
     }
+    if (!empty($alerts['carried']['available'])
+        && (int)$alerts['carried']['count'] > 0) {
+        $alertParts[] = 'حركات مرحّلة لسه مفتوحة '
+            . (int)$alerts['carried']['count']
+            . ' (منها ' . (int)$alerts['carried']['overdueCount']
+            . ' بره أكتر من 12 ساعة)';
+    }
     if (!empty($alertParts)) {
         $lines[] = 'تنبيهات مفتوحة الآن: ' . implode(' · ', $alertParts);
     }
@@ -3425,7 +4099,7 @@ function morningShareText($d)
             . (int)$d['bookingsToday']['activeCount'] . ' حجز قائم';
     }
     if (!empty($d['carsOut']['available'])) {
-        $lines[] = 'سيارات برة الآن: '
+        $lines[] = 'سيارات بره الآن: '
             . (int)$d['carsOut']['summary']['out']
             . ' (منها ' . (int)$d['carsOut']['summary']['overdue']
             . ' متأخرة عن موعد الرجوع المتوقع)';
@@ -3746,10 +4420,11 @@ function actionReportsMorning($user)
             . ' LEFT JOIN branches sb ON sb.id = COALESCE(cb.id, r.branch_id)'
             . ' LEFT JOIN (SELECT receivable_id, SUM(amount) AS paid_total'
             . ' FROM receivable_payments GROUP BY receivable_id) paid'
-            . ' ON paid.receivable_id = r.id';
+            . ' ON paid.receivable_id = r.id'
+            . ' WHERE 1 = 1' . paidTripClause('m');
         $params = [];
         if ($scopeIds !== null) {
-            $sql .= ' WHERE (r.branch_id IN (' . inPlaceholders($scopeIds) . ')'
+            $sql .= ' AND (r.branch_id IN (' . inPlaceholders($scopeIds) . ')'
                 . ' OR COALESCE(cb.id, r.branch_id) IN ('
                 . inPlaceholders($scopeIds) . '))';
             $params = array_merge($scopeIds, $scopeIds);
@@ -3941,6 +4616,7 @@ function actionReportsMorning($user)
         'pendingDevices' => ['available' => false],
         'pendingAttendance' => ['available' => false],
         'maintenanceDue' => ['available' => false],
+        'carried' => ['available' => false],
         'totalAvailable' => 0,
         'unavailableCount' => 0,
     ];
@@ -4052,6 +4728,28 @@ function actionReportsMorning($user)
             'truncated' => count($dueRows) > count($dueCars),
         ];
     }
+    /* ---- carried open movements now (migration 19) ---- */
+    $carriedMovements = ['available' => false, 'count' => 0,
+                         'overdueCount' => 0, 'list' => []];
+    if (!$scopeEmpty && ($owner || hasPerm($user, 'shifts.view')
+                         || hasPerm($user, 'movements.manage'))) {
+        $carriedList = carriedOpenMovements($owner ? null : $scopeIds);
+        $carriedOverdue = 0;
+        foreach ($carriedList as $cm) {
+            if ($cm['overdue']) { $carriedOverdue++; }
+        }
+        $carriedMovements = [
+            'available' => true,
+            'count' => count($carriedList),
+            'overdueCount' => $carriedOverdue,
+            'list' => $carriedList,
+        ];
+        $alerts['carried'] = [
+            'available' => true,
+            'count' => count($carriedList),
+            'overdueCount' => $carriedOverdue,
+        ];
+    }
     $alertTotal = 0;
     $unavailable = 0;
     $alertCounts = [
@@ -4060,6 +4758,7 @@ function actionReportsMorning($user)
         'pendingDevices' => 'count',
         'pendingAttendance' => 'count',
         'maintenanceDue' => 'count',
+        'carried' => 'count',
     ];
     foreach ($alertCounts as $key => $field) {
         if (!empty($alerts[$key]['available'])) {
@@ -4150,6 +4849,16 @@ function actionReportsMorning($user)
                 'expectedReturnAt' => $row['expectedReturnAt'],
                 'overdue' => $row['overdue'],
                 'overdueMinutes' => $row['overdueMinutes'],
+                'hoursOut' => isset($row['hoursOut']) ? $row['hoursOut'] : null,
+                'carriedFromShiftId' => isset($row['carriedFromShiftId'])
+                    ? $row['carriedFromShiftId'] : null,
+                'isCarried' => !empty($row['isCarried']),
+                'chainRootId' => isset($row['chainRootId'])
+                    ? $row['chainRootId'] : null,
+                'chainSeq' => isset($row['chainSeq']) ? $row['chainSeq'] : 1,
+                'isChained' => !empty($row['isChained']),
+                'lastLocation' => isset($row['lastLocation'])
+                    ? $row['lastLocation'] : null,
             ];
         }
         $carsOut = [
@@ -4162,7 +4871,7 @@ function actionReportsMorning($user)
 
     $notes = [
         'الإيراد والرحلات والحضور عن يوم التقرير المختار (الافتراضي أمس) — الإيراد من الحركات المقفلة فقط بتاريخ الحركة وفرع الوردية، والدولار واليورو منفصلان عن الجنيه لعدم وجود سعر صرف معتمد.',
-        'العهدة والخزنة والمستحقات والتنبيهات المفتوحة وحجوزات اليوم والسيارات البرة لقطة حالية وقت إنشاء التقرير، وليست أرقاماً تاريخية ليوم التقرير.',
+        'العهدة والخزنة والمستحقات والتنبيهات المفتوحة وحجوزات اليوم والسيارات البره لقطة حالية وقت إنشاء التقرير، وليست أرقاماً تاريخية ليوم التقرير.',
         'عهدة الفرع هي المتوقعة في وردياته المفتوحة، وإن لم توجد وردية مفتوحة فهي المعدودة في آخر وردية مقفلة بانتظار الوردية التالية — وفرع بلا ورديات أصلاً يظهر بلا رصيد بدل صفر مخترع. رصيد الخزنة للمالك فقط.',
         'المستحقات هي المتبقي غير المحصل الآن، وآجل الكازينو منسوب لفرع الكازينو المطابق لكود الحركة، والتقادم محسوب حتى اليوم.',
         '«بدون تسجيل حضور» يعني موظفاً نشطاً بلا تسجيل حضور ذلك اليوم — لا يوجد جدول إجازات أو عطلات في النظام، فلا يُقدَّم كغياب مؤكد.',
@@ -4185,6 +4894,7 @@ function actionReportsMorning($user)
         'receivables' => $receivables,
         'attendance' => $attendance,
         'alerts' => $alerts,
+        'carriedMovements' => $carriedMovements,
         'bookingsToday' => $bookingsToday,
         'carsOut' => $carsOut,
         'notes' => $notes,
@@ -5091,17 +5801,19 @@ function expectedCustody($shift)
     ];
     // Cash actually collected: cash payment lines per currency, plus
     // legacy closed cash movements that have no payment lines.
+    // Paid orders only — free/tourism never enter custody.
     if (v18TableExists('movement_payments')) {
         foreach (qAll("SELECT mp.currency, COALESCE(SUM(mp.amount),0) AS total
                        FROM movement_payments mp
                        JOIN movements m ON m.id = mp.movement_id
                        WHERE m.shift_id = ? AND m.status = 'closed'
-                         AND mp.method = 'cash'
+                         AND mp.method = 'cash'" . paidTripClause('m') . "
                        GROUP BY mp.currency", [(int)$shift['id']]) as $r) {
             if (isset($expected[$r['currency']])) { $expected[$r['currency']] += (float)$r['total']; }
         }
         foreach (qAll("SELECT currency, COALESCE(SUM(price),0) AS total FROM movements
-                       WHERE shift_id = ? AND status = 'closed' AND pay_method = 'cash'
+                       WHERE shift_id = ? AND status = 'closed' AND pay_method = 'cash'"
+                      . paidTripClause('movements') . "
                          AND NOT EXISTS (SELECT 1 FROM movement_payments mp
                                          WHERE mp.movement_id = movements.id)
                        GROUP BY currency", [(int)$shift['id']]) as $r) {
@@ -5109,7 +5821,8 @@ function expectedCustody($shift)
         }
     } else {
         foreach (qAll("SELECT currency, COALESCE(SUM(price),0) AS total FROM movements
-                       WHERE shift_id = ? AND status = 'closed' AND pay_method = 'cash'
+                       WHERE shift_id = ? AND status = 'closed' AND pay_method = 'cash'"
+                      . paidTripClause('movements') . "
                        GROUP BY currency", [(int)$shift['id']]) as $r) {
             if (isset($expected[$r['currency']])) { $expected[$r['currency']] += (float)$r['total']; }
         }
@@ -5633,8 +6346,8 @@ function actionAlertsResolve($user)     { actionAlertsSetStatus($user, 'resolved
  *  create (duplicate receipt only — price/duration are not final yet)
  *  and on movement close (all three):
  *   - price_below_minimum: closed EGP price below the owner-set minimum
- *     (settings trip_flag_min_price_egp, separate from the Feature 7
- *     smart-tariff rates); a minimum of 0 keeps this rule honestly
+ *     (settings trip_flag_min_price_egp); a minimum of 0 keeps this
+ *     rule honestly
  *     off until the owner sets a real minimum. Non-EGP prices are skipped
  *     (no exchange rate to compare with).
  *   - impossible_duration: distance > 0 with zero/negative duration
@@ -5718,7 +6431,7 @@ function detectTripFlags($user, $shift, $car, $driverId, $movementId, $vals, $is
     $created = [];
 
     if ($isClose) {
-        // (a) Price below the owner-set minimum (separate from tariff rates).
+        // (a) Price below the owner-set minimum.
         $minPrice = (float)$settings['trip_flag_min_price_egp'];
         $price = (float)$vals['price'];
         // Free/tourism orders are price 0 by design — never flag them.
@@ -6257,8 +6970,6 @@ function shapeBooking($r)
         'expectedPay'      => sstr($r['expected_pay_method']),
         'expectedPrice'    => num($r['expected_price']),
         'estimatedKm'      => isset($r['estimated_km']) ? num($r['estimated_km']) : null,
-        'suggestedPrice'   => null,
-        'overrideReason'   => '',
         'status'           => sstr($r['status']),
         'statusLbl'        => bookingStatusAr($r['status']),
         'carId'            => sid($r['car_id']),
@@ -6428,9 +7139,6 @@ function bookingFields($user, $b, $existing)
             && $existing['estimated_km'] !== null
             ? (float)$existing['estimated_km'] : null;
     }
-    // Smart tariff removed: no suggestion, no override reason.
-    $f['suggested_price'] = null;
-    $f['override_reason'] = null;
     return $f;
 }
 
@@ -6452,14 +7160,14 @@ function actionBookingsCreate($user)
     q('INSERT INTO bookings
          (branch_id, client_name, client_phone, room_no, pickup_at, duration_minutes,
           from_place, to_place, passengers, notes, requested_car_type,
-          expected_pay_method, expected_price, estimated_km, suggested_price,
-          override_reason, status, created_by, updated_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          expected_pay_method, expected_price, estimated_km,
+          status, created_by, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [$f['branch_id'], $f['client_name'], $f['client_phone'], $f['room_no'],
        $f['pickup_at'], $f['duration_minutes'], $f['from_place'], $f['to_place'],
        $f['passengers'], $f['notes'] === '' ? null : $f['notes'],
        $f['requested_car_type'], $f['expected_pay_method'], $f['expected_price'],
-       $f['estimated_km'], $f['suggested_price'], $f['override_reason'],
+       $f['estimated_km'],
        $status, (int)$user['id'], (int)$user['id']]);
     $id = (int)db()->lastInsertId();
     audit((int)$user['id'],
@@ -6468,8 +7176,7 @@ function actionBookingsCreate($user)
 ,
           'booking', $id, 'branch_id:' . (int)$f['branch_id'] . ';');
     txCommit();
-    out(['id' => (string)$id, 'status' => $status,
-         'suggestedPrice' => null]);
+    out(['id' => (string)$id, 'status' => $status]);
 }
 
 function actionBookingsUpdate($user)
@@ -6485,33 +7192,32 @@ function actionBookingsUpdate($user)
     $f = bookingFields($user, $b, $existing);
     $branch = $f['_branch'];
     unset($f['_branch']);
-    $overrideReason = '';
+    $conflictReason = '';
     if ($existing['car_id'] !== null || $existing['driver_id'] !== null) {
         $conflicts = bookingConflicts($id,
             $existing['car_id'] === null ? null : (int)$existing['car_id'],
             $existing['driver_id'] === null ? null : (int)$existing['driver_id'],
             $f['pickup_at'], $f['duration_minutes']);
-        $overrideReason = requireNoBookingConflict($b, $conflicts);
+        $conflictReason = requireNoBookingConflict($b, $conflicts);
     }
     q('UPDATE bookings SET client_name = ?, client_phone = ?, room_no = ?,
           pickup_at = ?, duration_minutes = ?, from_place = ?, to_place = ?,
           passengers = ?, notes = ?, requested_car_type = ?,
           expected_pay_method = ?, expected_price = ?, estimated_km = ?,
-          suggested_price = ?, override_reason = ?, updated_by = ?
+          updated_by = ?
        WHERE id = ?',
       [$f['client_name'], $f['client_phone'], $f['room_no'], $f['pickup_at'],
        $f['duration_minutes'], $f['from_place'], $f['to_place'], $f['passengers'],
        $f['notes'] === '' ? null : $f['notes'], $f['requested_car_type'],
        $f['expected_pay_method'], $f['expected_price'], $f['estimated_km'],
-       $f['suggested_price'], $f['override_reason'], (int)$user['id'], $id]);
+       (int)$user['id'], $id]);
     audit((int)$user['id'],
           'تعديل ' . bookingAuditLabel($f, $branch['name'])
-              . ($overrideReason !== '' ? ' — تجاوز تعارض: ' . $overrideReason : '')
+              . ($conflictReason !== '' ? ' — تجاوز تعارض: ' . $conflictReason : '')
 ,
           'booking', $id, 'branch_id:' . (int)$f['branch_id'] . ';');
     txCommit();
-    out(['id' => (string)$id,
-         'suggestedPrice' => null]);
+    out(['id' => (string)$id]);
 }
 
 /** Overlapping live bookings / near-term open movements for a car+driver. */
@@ -6654,7 +7360,7 @@ function actionBookingsAssign($user)
     $conflicts = bookingConflicts($id, $carId, $driverId,
                                   (string)$booking['pickup_at'],
                                   (int)$booking['duration_minutes']);
-    $overrideReason = requireNoBookingConflict($b, $conflicts);
+    $conflictReason = requireNoBookingConflict($b, $conflicts);
     if ($carId !== null || $driverId !== null) {
         $status = 'assigned';
     } elseif ($booking['status'] === 'assigned') {
@@ -6675,7 +7381,7 @@ function actionBookingsAssign($user)
           'تعيين حجز ' . $booking['client_name'] . ' — الاستلام '
               . substr((string)$booking['pickup_at'], 0, 16) . ' — '
               . (empty($parts) ? 'إلغاء التعيين' : implode(' · ', $parts))
-              . ($overrideReason !== '' ? ' — تجاوز تعارض: ' . $overrideReason : ''),
+              . ($conflictReason !== '' ? ' — تجاوز تعارض: ' . $conflictReason : ''),
           'booking', $id, 'branch_id:' . (int)$booking['branch_id'] . ';');
     txCommit();
     out(['id' => (string)$id, 'status' => $status,
@@ -6978,10 +7684,21 @@ function actionBookingsConvert($user)
     $busyDriver = qOne("SELECT id FROM movements WHERE driver_id = ? AND status = 'open'", [$driverId]);
     if ($busyDriver !== null) { failConflict('السائق لديه حركة مفتوحة بالفعل'); }
 
+    // Chained order: a car left at the customer chains into this
+    // booking movement; km_out may not go below the parent's km_in.
+    $chainParent = pendingChainParent($carId);
     $date = date('Y-m-d');
     $outTime = vTime($b, ['out_time', 'outTime'], 'وقت الخروج', false, date('H:i'));
+    $kmOutDefault = $chainParent !== null && $chainParent['km_in'] !== null
+        ? (float)$chainParent['km_in'] : (float)$car['odometer'];
     $kmOut = vNum($b, ['km_out', 'kmOut'], 'عداد الخروج', false, 0, 10000000,
-                  (float)$car['odometer']);
+                  $kmOutDefault);
+    if ($chainParent !== null && $chainParent['km_in'] !== null
+        && $kmOut + 0.001 < (float)$chainParent['km_in']) {
+        failValidation('عداد خروج الطلب المتسلسل (' . num0($kmOut)
+            . ') لا يمكن أن يكون أقل من عداد دخول الحركة السابقة ('
+            . num0($chainParent['km_in']) . ')');
+    }
     $receipt = vStr($b, ['receipt_no', 'receipt'], 'رقم الإيصال', false, 50, '');
     $gap = odometerGap($carId, $kmOut);
     $gapReason = '';
@@ -6999,7 +7716,7 @@ function actionBookingsConvert($user)
     }
     $notes = trim(vStr($b, ['notes'], 'ملاحظات', false, 500, ''));
     if ($notes === '') { $notes = sstr($booking['notes']); }
-    // Expected return for the live fleet board: explicit override, else
+    // Expected return for the live fleet board: explicit value, else
     // out time + the booking's expected duration.
     $outAt = $date . ' ' . $outTime . ':00';
     $expectedReturn = parseExpectedReturn($b, $outAt);
@@ -7007,23 +7724,26 @@ function actionBookingsConvert($user)
         $expectedReturn = date('Y-m-d H:i:s',
             strtotime($outAt) + (int)$booking['duration_minutes'] * 60);
     }
-    // Smart tariff removed: no suggestion / override reason at convert.
     $estimatedKm = isset($booking['estimated_km']) && $booking['estimated_km'] !== null
         ? (float)$booking['estimated_km'] : null;
     q("INSERT INTO movements
          (shift_id, booking_id, car_id, driver_id, move_date, out_time, out_at,
           expected_return_at, km_out,
           from_place, to_place, price, estimated_km, estimated_duration_minutes,
-          suggested_price, override_reason, currency, pay_method, casino_code,
+          currency, pay_method, casino_code,
           client_ref, receipt_no, notes, status, commission_rate, commission_amount,
-          trip_type, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'EGP', ?, NULL, ?, ?, ?, 'open', 0, 0, 'paid', ?)",
+          trip_type, parent_movement_id, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'EGP', ?, NULL, ?, ?, ?, 'open', 0, 0, 'paid', ?, ?)",
       [(int)$shift['id'], $id, $carId, $driverId, $date, $outTime,
        $outAt, $expectedReturn, $kmOut,
-       sstr($booking['from_place']), sstr($booking['to_place']),
+       sstr($booking['from_place']) !== '' ? sstr($booking['from_place'])
+           : ($chainParent !== null ? sstr($chainParent['to_place']) : ''),
+       sstr($booking['to_place']),
        $price, $estimatedKm, (int)$booking['duration_minutes'],
        $pay, mb_substr($client, 0, 150),
-       $receipt === '' ? null : $receipt, $notes, (int)$user['id']]);
+       $receipt === '' ? null : $receipt, $notes,
+       $chainParent === null ? null : (int)$chainParent['id'],
+       (int)$user['id']]);
     $movementId = (int)db()->lastInsertId();
     $alertId = null;
     if ($gap !== null) {
@@ -7040,7 +7760,9 @@ function actionBookingsConvert($user)
           'بدء رحلة حجز ' . $booking['client_name'] . ' — سيارة ' . $car['plate']
               . ' — سائق ' . $driver['name'] . ' — وردية مسلسل ' . (int)$shift['serial'],
           'booking', $id,
-          'branch_id:' . (int)$booking['branch_id'] . ';movement_id:' . $movementId . ';');
+          'branch_id:' . (int)$booking['branch_id'] . ';movement_id:' . $movementId . ';'
+              . ($chainParent !== null
+                  ? 'parent_movement_id:' . (int)$chainParent['id'] . ';' : ''));
     txCommit();
     $gapOut = null;
     if ($gap !== null) { $gapOut = odometerGapPayload($gap); }
@@ -7048,14 +7770,23 @@ function actionBookingsConvert($user)
     if (hasPerm($user, 'trip_flags.view')) {
         foreach ($tripFlagIds as $fid) { $tripFlagIdsOut[] = (string)$fid; }
     }
+    $chain = chainInfoForMovement([
+        'id' => $movementId,
+        'parent_movement_id' => $chainParent === null
+            ? null : (int)$chainParent['id'],
+    ]);
     out([
         'id' => (string)$id,
         'movementId' => (string)$movementId,
         'shiftId' => (string)(int)$shift['id'],
+        'parentMovementId' => $chainParent === null
+            ? null : (string)(int)$chainParent['id'],
+        'chainRootId' => $chain['chainRootId'],
+        'chainSeq' => $chain['chainSeq'],
+        'isChained' => $chain['isChained'],
         'odometerAlertId' => $alertId === null ? null : (string)$alertId,
         'odometerGap' => $gapOut,
         'tripFlagIds' => $tripFlagIdsOut,
-        'suggestedPrice' => null,
     ]);
 }
 
@@ -7166,6 +7897,8 @@ function fleetLiveData($user)
         $expectedTs = $expectedAt === null ? null : strtotime($expectedAt);
         if ($expectedTs === false) { $expectedTs = null; $expectedAt = null; $expectedSource = null; }
         $overdue = $expectedTs !== null && $now > $expectedTs;
+        $fleetChain = chainInfoForMovement($r);
+        $fleetHoursOut = movementHoursOut($r, $now);
         $out[] = [
             'movementId'    => sid($r['id']),
             'bookingId'     => isset($r['booking_id']) ? sid($r['booking_id']) : null,
@@ -7192,6 +7925,18 @@ function fleetLiveData($user)
             'expectedSource' => $expectedSource,
             'overdue'       => $overdue,
             'overdueMinutes' => $overdue ? (int)floor(($now - $expectedTs) / 60) : 0,
+            'hoursOut'      => $fleetHoursOut === null
+                ? null : num0($fleetHoursOut),
+            'overdue12h'    => $fleetHoursOut !== null && $fleetHoursOut > 12,
+            'carriedFromShiftId' => isset($r['carried_from_shift_id'])
+                ? sid($r['carried_from_shift_id']) : null,
+            'isCarried'     => isset($r['carried_from_shift_id'])
+                && $r['carried_from_shift_id'] !== null,
+            'chainRootId'   => $fleetChain['chainRootId'],
+            'chainSeq'      => $fleetChain['chainSeq'],
+            'isChained'     => $fleetChain['isChained'],
+            'lastLocation'  => sstr($r['to_place']) !== ''
+                ? sstr($r['to_place']) : null,
             'ping'          => shapeFleetPing($r),
             'trackingLink'  => shapeTrackingLinkMeta($r),
         ];
@@ -9515,6 +10260,13 @@ function actionMovementsCreate($user)
     $parentId = vInt($b, ['parent_movement_id', 'parentMovementId'],
                      'الحركة السابقة', false, 1, null, null);
     $parent = null;
+    if ($parentId === null) {
+        // Car still out at the customer: this order chains from that
+        // movement automatically (one open movement per car above
+        // already blocks a second concurrent order).
+        $pending = pendingChainParent($carId);
+        if ($pending !== null) { $parentId = (int)$pending['id']; }
+    }
     if ($parentId !== null) {
         $parent = qOne('SELECT * FROM movements WHERE id = ? FOR UPDATE', [$parentId]);
         if ($parent === null) { failNotFound('الحركة السابقة غير موجودة'); }
@@ -9539,6 +10291,12 @@ function actionMovementsCreate($user)
     $kmOutDefault = $parent !== null && $parent['km_in'] !== null
         ? (float)$parent['km_in'] : (float)$car['odometer'];
     $kmOut = vNum($b, ['km_out', 'kmOut'], 'عداد الخروج', false, 0, 10000000, $kmOutDefault);
+    if ($parent !== null && $parent['km_in'] !== null
+        && $kmOut + 0.001 < (float)$parent['km_in']) {
+        failValidation('عداد خروج الطلب المتسلسل (' . num0($kmOut)
+            . ') لا يمكن أن يكون أقل من عداد دخول الحركة السابقة ('
+            . num0($parent['km_in']) . ')');
+    }
     $fromDefault = $parent !== null ? sstr($parent['to_place']) : '';
     $from = hasInp($b, ['from_place', 'from'])
         ? vStr($b, ['from_place', 'from'], 'من', false, 150, '') : $fromDefault;
@@ -9567,6 +10325,17 @@ function actionMovementsCreate($user)
     $estimatedMinutes = vInt($b, ['estimated_duration_minutes', 'estimatedDurationMinutes'],
                              'المدة المتوقعة (دقيقة)', false, 1, 10080, null);
     $branch = getBranch((int)$shift['branch_id']);
+    if ($tripType === 'paid' && isset($branch['pay_rule'])
+        && $branch['pay_rule'] === 'room') {
+        // Room-charge branch: payment is forced to room/EGP from the
+        // start, and again line-by-line at close/edit.
+        $pay = 'room';
+        $currency = 'EGP';
+        $casino = null;
+    }
+    // Tourism duplicate (same car + date): allowed, but warned.
+    $duplicateIds = $tripType === 'tourism'
+        ? tourismDuplicateIds($carId, $date) : [];
 
     // Tourism daily may be recorded already finished: close_immediately
     // or an in_time/km_in in the request creates it closed (km_in
@@ -9608,11 +10377,11 @@ function actionMovementsCreate($user)
          (shift_id, car_id, driver_id, move_date, out_time, in_time, out_at,
           expected_return_at, km_out, km_in,
           from_place, to_place, price, estimated_km, estimated_duration_minutes,
-          suggested_price, override_reason, currency, pay_method, casino_code,
+          currency, pay_method, casino_code,
           client_ref, receipt_no, notes, status, commission_rate, commission_amount,
           trip_type, end_state, parent_movement_id, beneficiary, daily_value,
           created_by, closed_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?)",
       [$shiftId, $carId, $driverId, $date, $outTime, $inTime, $outAt,
        $expectedReturn, $kmOut, $kmIn,
@@ -9655,16 +10424,25 @@ function actionMovementsCreate($user)
     if (hasPerm($user, 'trip_flags.view')) {
         foreach ($tripFlagIds as $fid) { $tripFlagIdsOut[] = (string)$fid; }
     }
+    $chain = chainInfoForMovement([
+        'id' => $id, 'parent_movement_id' => $parentId,
+    ]);
     out([
         'id' => (string)$id,
         'status' => $status,
         'tripType' => $tripType,
         'endState' => $endState,
+        'endedOutside' => $endState === 'outside',
         'parentMovementId' => $parentId === null ? null : (string)$parentId,
+        'chainRootId' => $chain['chainRootId'],
+        'chainSeq' => $chain['chainSeq'],
+        'isChained' => $chain['isChained'],
+        'lastLocation' => $to !== '' ? $to : null,
+        'duplicateWarning' => !empty($duplicateIds),
+        'duplicateMovementIds' => $duplicateIds,
         'odometerAlertId' => $alertId === null ? null : (string)$alertId,
         'odometerGap' => $gapOut,
         'tripFlagIds' => $tripFlagIdsOut,
-        'suggestedPrice' => null,
     ]);
 }
 
@@ -9726,6 +10504,7 @@ function actionMovementsClose($user)
         ? vStr($b, ['beneficiary'], 'المستفيد من الطلب المجاني', false, 255, '')
         : (isset($movement['beneficiary']) && $movement['beneficiary'] !== null
             ? sstr($movement['beneficiary']) : '');
+    $beneficiary = trim($beneficiary);
     if ($tripType === 'free' && $beneficiary === '') {
         failValidation('الطلب المجاني لازم يتسجل المستفيد منه');
     }
@@ -9751,6 +10530,19 @@ function actionMovementsClose($user)
     if ($kmIn < (float)$movement['km_out']) {
         failValidation('عداد الدخول لا يمكن أن يكون أقل من عداد الخروج');
     }
+    if (!empty($movement['parent_movement_id'])) {
+        $chainParent = qOne('SELECT km_in FROM movements WHERE id = ?',
+                            [(int)$movement['parent_movement_id']]);
+        if ($chainParent !== null && $chainParent['km_in'] !== null
+            && $kmIn + 0.001 < (float)$chainParent['km_in']) {
+            failValidation('عداد دخول الطلب المتسلسل (' . num0($kmIn)
+                . ') لا يمكن أن يكون أقل من عداد دخول الحركة السابقة ('
+                . num0($chainParent['km_in']) . ')');
+        }
+    }
+    $duplicateIds = $tripType === 'tourism'
+        ? tourismDuplicateIds((int)$movement['car_id'],
+                              dstr($movement['move_date']), $id) : [];
     if ($tripType === 'paid') {
         $price = vNum($b, ['price'], 'السعر', true, 0, 100000000);
         if ($price <= 0) { failValidation('السعر يجب أن يكون أكبر من صفر'); }
@@ -9820,7 +10612,7 @@ function actionMovementsClose($user)
     }
 
     q("UPDATE movements SET status = 'closed', in_time = ?, km_in = ?, from_place = ?, to_place = ?,
-          price = ?, suggested_price = NULL, override_reason = NULL,
+          price = ?,
           currency = ?, pay_method = ?, casino_code = ?, client_ref = ?,
           receipt_no = ?, notes = ?, commission_rate = ?, commission_amount = ?,
           trip_type = ?, end_state = ?, beneficiary = ?, daily_value = ?,
@@ -9890,11 +10682,24 @@ function actionMovementsClose($user)
     foreach ($lines as $line) { $paymentsOut[] = shapePaymentLine($line); }
     $receivableIdsOut = [];
     foreach ($receivableIds as $rid) { $receivableIdsOut[] = (string)$rid; }
+    $chain = chainInfoForMovement($movement);
     out([
         'id'               => (string)$id,
         'shiftId'          => (string)(int)$shift['id'],
         'tripType'         => $tripType,
         'endState'         => $endState,
+        'endedOutside'     => $endState === 'outside',
+        'parentMovementId' => isset($movement['parent_movement_id'])
+            ? sid($movement['parent_movement_id']) : null,
+        'chainRootId'      => $chain['chainRootId'],
+        'chainSeq'         => $chain['chainSeq'],
+        'isChained'        => $chain['isChained'],
+        'lastLocation'     => $endState === 'outside' && $to !== ''
+            ? $to : null,
+        'carriedFromShiftId' => isset($movement['carried_from_shift_id'])
+            ? sid($movement['carried_from_shift_id']) : null,
+        'duplicateWarning' => !empty($duplicateIds),
+        'duplicateMovementIds' => $duplicateIds,
         'price'            => num0($price),
         'pay'              => $pay,
         'currency'         => $currency,
@@ -9905,7 +10710,6 @@ function actionMovementsClose($user)
         'receivableIds'    => $receivableIdsOut,
         'odometerAlertId'  => $alertId === null ? null : (string)$alertId,
         'tripFlagIds'      => $tripFlagIdsOut,
-        'suggestedPrice'   => null,
     ]);
 }
 
@@ -10039,6 +10843,22 @@ function actionMovementsEditCollection($user)
        $custodyNote]);
     $editId = (int)db()->lastInsertId();
 
+    // Every collection edit raises an owner-only alert (alerts table,
+    // type collection_edit) with the old/new snapshots, whoever made
+    // the edit; supervisors never see this feed in bootstrap.
+    $ownerAlertId = createOwnerAlert(
+        'collection_edit', 'normal',
+        'تعديل تحصيل — سيارة ' . $car['plate'],
+        'اتعدّل تحصيل حركة سيارة ' . $car['plate'] . ' (' . $branch['name']
+            . ') — السعر من ' . num0($movement['price']) . ' إلى '
+            . num0($price) . ' — السبب: ' . $reason
+            . ($custodyNote !== null ? ' — ' . $custodyNote : ''),
+        $id, (int)$shift['branch_id'], (int)$shift['id'],
+        (int)$user['id'],
+        ['editId' => (string)$editId, 'reason' => $reason,
+         'old' => $oldSnapshot, 'new' => $newSnapshot,
+         'custodyNote' => $custodyNote]);
+
     audit((int)$user['id'],
           'تعديل تحصيل حركة — سيارة ' . $car['plate']
               . ' — السعر من ' . num0($movement['price'])
@@ -10051,9 +10871,15 @@ function actionMovementsEditCollection($user)
 
     $receivableIdsOut = [];
     foreach ($receivableIds as $rid) { $receivableIdsOut[] = (string)$rid; }
+    $editCount = (int)qVal(
+        'SELECT COUNT(*) FROM movement_collection_edits WHERE movement_id = ?',
+        [$id]);
     out([
         'id'               => (string)$id,
         'editId'           => (string)$editId,
+        'alertId'          => $ownerAlertId === null
+            ? null : (string)$ownerAlertId,
+        'editCount'        => $editCount,
         'price'            => num0($price),
         'pay'              => $summary['pay'],
         'currency'         => $summary['currency'],
@@ -10342,7 +11168,8 @@ function computeReceivablesStatement($branch, $from, $to, $month)
     $attribJoin = ' JOIN movements m ON m.id = r.movement_id'
         . ' LEFT JOIN branches cb ON r.party_type = \'casino\''
         . ' AND cb.type = \'casino\' AND cb.code = ' . recvCasinoExpr();
-    $attribWhere = ' WHERE COALESCE(cb.id, r.branch_id) = ?';
+    $attribWhere = ' WHERE COALESCE(cb.id, r.branch_id) = ?'
+        . paidTripClause('m'); // free/tourism never carry a receivable
 
     $chargeRows = qAll(
         'SELECT r.*, m.receipt_no, m.client_ref, ' . recvCasinoExpr() . ' AS casino_code,'
@@ -11106,12 +11933,6 @@ function actionSettingsUpdate($user)
             $b, ['tripFlagMaxSpeed', 'trip_flag_max_speed_kmh'],
             'أقصى سرعة متوسطة منطقية', true, 0, 400);
     }
-    // Smart tariff removed: tariff fields are ignored on save
-    // (columns kept for history, never written from here).
-    $ignoredTariff = hasInp($b, ['tariffBase', 'tariff_base_egp',
-        'tariffPerKm', 'tariff_per_km_egp', 'tariffPerMinute',
-        'tariff_per_minute_egp', 'tariffMinimum', 'tariff_minimum_egp',
-        'tariffBranchMultipliers', 'tariff_branch_multipliers']);
     // Receivables aging alert (Feature 10): days, 0 = alert off.
     if (hasInp($b, ['recvAgingAlertDays', 'receivables_aging_alert_days'])) {
         $updates['receivables_aging_alert_days'] = vInt(
@@ -11154,7 +11975,7 @@ function actionSettingsUpdate($user)
             $recvThresholds[(int)$branchKey] = round($threshold, 2);
         }
     }
-    if (empty($updates) && empty($recvThresholds) && !$ignoredTariff) {
+    if (empty($updates) && empty($recvThresholds)) {
         failValidation('لا توجد إعدادات لتحديثها');
     }
 
@@ -11209,10 +12030,6 @@ function actionSettingsUpdate($user)
         'shiftClosePhotosRequired' => $settings['shift_close_photos_required'] === '1',
         'tripFlagMinPrice' => num0($settings['trip_flag_min_price_egp']),
         'tripFlagMaxSpeed' => num0($settings['trip_flag_max_speed_kmh']),
-        'tariffBase' => 0,
-        'tariffPerKm' => 0,
-        'tariffPerMinute' => 0,
-        'tariffMinimum' => 0,
         'recvAgingAlertDays' => num0($settings['receivables_aging_alert_days']),
         'maintWarnKm' => num0($settings['maintenance_warn_km']),
         'maintWarnDays' => num0($settings['maintenance_warn_days']),

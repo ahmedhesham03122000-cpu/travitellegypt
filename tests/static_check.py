@@ -339,7 +339,7 @@ for token in ['tripFlags', 'm.tripFlags', 'رحلة مشبوهة', 'تنبيها
               'عرض تنبيهات الرحلات المشبوهة', 'مراجعة واستبعاد تنبيهات الرحلات المشبوهة',
               'setTripMinPrice', 'setTripMaxSpeed', 'tripFlagMinPrice', 'tripFlagMaxSpeed',
               'f.movementStatus', 'حركة ملغاة',
-              'الحد الأدنى لسعر الرحلة', 'أقصى سرعة متوسطة منطقية']:
+              'الحد الأدنى لسعر الرحلة', 'أقصى سرعة متوسطة (كم/ساعة)']:
     check(token in html, f'index.html fake-trip UI: {token}')
 check("('trip_flag_min_price_egp', '0')" in schema
       and "('trip_flag_max_speed_kmh', '140')" in schema,
@@ -716,7 +716,7 @@ for token in ['RENDER.fleet', 'function refreshFleet', 'function fleetPing',
               'function fleetGetPos', 'function fleetOutCardHTML',
               'function fleetPingHTML', 'function tickFleetTimers',
               'function fleetFmtDur', 'function fleetAgeText',
-              'الأسطول الآن', 'السيارات اللي برة الآن',
+              'الأسطول الآن', 'السيارات اللي بره الآن',
               'السيارات المتاحة حسب الفرع', 'مشاركة موقعي',
               'perm: "fleet.view"', 'hasPerm("fleet.ping")',
               'data-act="fleet-ping"', 'data-act="fleet-refresh"',
@@ -728,7 +728,7 @@ for token in ['RENDER.fleet', 'function refreshFleet', 'function fleetPing',
               'لا يوجد موقع مشارَك لهذه الرحلة بعد',
               'لا يوجد موعد رجوع متوقع مسجل',
               'متأخرة عن موعد الرجوع', 'من مدة الحجز المتوقعة',
-              'لا توجد سيارات برة الآن', 'لا توجد سيارات متاحة في هذا الفرع الآن',
+              'لا توجد سيارات بره الآن', 'لا توجد سيارات متاحة في هذا الفرع الآن',
               '}, 45000);', '}, 1000);',
               'mvExpectedReturn', 'bkExpectedReturn',
               'موعد الرجوع المتوقع (اختياري)',
@@ -757,54 +757,34 @@ if os.path.isfile(mig6_path):
 
 
 
-# Feature 7 smart tariff REMOVED (migration 18 voice notes): columns
-# and settings seeds are kept for history, but there is no suggested
-# price, no override reason, and settings save ignores tariff fields.
+# Feature 7 smart tariff FULLY REMOVED (migration 18 voice notes +
+# migration 19 strengthening): no seeds, no stubs, no suggestedPrice
+# anywhere in api.php/index.html (zero grep). Only the legacy DB
+# columns stay in schema.sql for history; api.php never reads them
+# and migration-19 deletes the old settings rows on live DBs.
 for col in ['tariff_multiplier DECIMAL(6,3) NOT NULL DEFAULT 1.000',
             'estimated_km DECIMAL(12,1) NULL',
             'estimated_duration_minutes INT UNSIGNED NULL',
             'suggested_price DECIMAL(12,2) NULL',
             'override_reason VARCHAR(500) NULL']:
-    check(col in schema, f'schema tariff columns kept: {col}')
+    check(col in schema, f'schema legacy columns kept for history: {col}')
 check(schema.count('suggested_price DECIMAL(12,2) NULL') == 2
       and schema.count('override_reason VARCHAR(500) NULL') == 2,
       'suggested_price + override_reason kept on movements and bookings')
 for key in ['tariff_base_egp', 'tariff_per_km_egp',
             'tariff_per_minute_egp', 'tariff_minimum_egp']:
-    check(f"('{key}', '0')" in schema,
-          f'schema keeps {key} seed (ignored, history only)')
-for token in ['function tariffSuggestedPrice($settings, $branch, $km, $minutes) { return null; }',
-              'function tariffEnabled($settings) { return false; }',
-              "'tariffBase' => 0", "'tariffPerKm' => 0",
-              "'tariffPerMinute' => 0", "'tariffMinimum' => 0",
-              "'tariffMultiplier' => 1.0",
-              "'suggestedPrice' => null",
-              "'overrideReason' => ''",
-              '$ignoredTariff = hasInp($b,',
-              'suggested_price = NULL, override_reason = NULL',
-              "suggested_price, override_reason, currency, pay_method, casino_code,"]:
-    check(token in api, f'api.php tariff removed: {token}')
-for bad in ['tariff_override_reason_required',
-            'UPDATE branches SET tariff_multiplier',
-            "num0($settings['tariff_base_egp'])",
-            'tariffAuditSuffix($suggestedPrice',
-            'tariffOverrideReason(\n']:
-    check(bad not in api, f'api.php free of tariff behaviour: {bad}')
-check(api.count("'suggestedPrice' => null") >= 5
-      and "'suggestedPrice'   => null" in api,
-      'every suggestedPrice in responses is null (shape/booking/create/close/convert)')
+    check(f"('{key}'" not in schema,
+          f'schema seed removed: {key}')
+check(not re.search(r'tariff|suggested_?price', api, re.I)
+      and "'overrideReason'" not in api,
+      'tariff zero grep: api.php')
+check(not re.search(r'tariff|suggested_?price', html, re.I)
+      and 'overrideReason' not in html.replace('conflictOverrideReason', ''),
+      'tariff zero grep: index.html')
 settings_body = api.split('function actionSettingsUpdate($user)', 1)[-1].split('\nfunction ', 1)[0]
 check('requireOwner($user)' in settings_body
-      and "requirePerm($user, 'settings.manage')" in settings_body
-      and '$ignoredTariff' in settings_body
-      and "updates['tariff" not in settings_body,
-      'settings update owner-only and ignores tariff fields')
-for bad in ['function tariffCalc', 'function tariffBoxHTML',
-            'tariff_override_reason_required', 'mvOverrideReason',
-            'cmOverrideReason', 'bkOverrideReason', 'bkcOverrideReason',
-            'setTariffBase', 'tariffBranchMultipliers',
-            'السعر المقترح بالتعريفة الذكية']:
-    check(bad not in html, f'index.html free of smart tariff UI: {bad}')
+      and "requirePerm($user, 'settings.manage')" in settings_body,
+      'settings update owner-only (no tariff fields exist to ignore)')
 mig7_path = os.path.join(ROOT, 'migration-07-smart-tariff.sql')
 check(os.path.isfile(mig7_path), 'migration-07-smart-tariff.sql exists (history)')
 if os.path.isfile(mig7_path):
@@ -1121,7 +1101,7 @@ for token in ['RECV-STMT-BEGIN', 'RECV-STMT-END',
               'كشف حساب شهري — تسوية الفنادق والكازينو',
               'الرصيد الافتتاحي', 'الرصيد الختامي المستحق',
               'تقادم غير المسدد', 'أكثر من 60 يوماً',
-              'تنبيهات مستحقات الآجل وكشوف الحساب',
+              'حد تقادم المستحقات (يوم)',
               'لا توجد كشوف مُصدَرة مسجلة لهذا الفرع بعد',
               'perm: "receivables.view"',
               'showPrintSheet(recvStmtPrintHTML']:
@@ -1261,8 +1241,8 @@ for token in ['{ id: "demand", title: "توقع الطلب"',
               'reports.demand?weeks=',
               'data-act="demand-retry"', 'data-demand-weeks',
               'data-goto="demand"', 'id="dmUnit"',
-              'الخريطة الحرارية — رحلات بدأت حسب اليوم والساعة',
-              'أعلى خانات الذروة — أعداد فعلية',
+              'الخريطة الحرارية (',
+              'أعلى خانات الذروة (',
               'الرحلات المتوقعة — الأيام السبعة القادمة',
               'السيارات الموصى بها لساعات الذروة — لكل فرع',
               'بيانات غير كافية للتوقع بعد',
@@ -1456,7 +1436,7 @@ for token in ['{ id: "morning", title: "تقرير الصباح"',
               'تنبيهات مفتوحة — الآن',
               'غير متاح بصلاحياتك',
               'حجوزات اليوم',
-              'سيارات برة الآن',
+              'سيارات بره الآن',
               'حسابك غير مرتبط بأي فرع بعد — تقرير الصباح يظهر هنا',
               'WhatsApp Business API',
               'sheetHead("MORNING-"']:
@@ -1533,7 +1513,8 @@ const d = {
       cars: [{carId: "9", plate: "أ ب ج 123", model: "هيونداي",
               branchId: "1", branchName: "رمسيس هيلتون", odometer: 51000,
               dueKm: 50000, overdueKm: 1000, baseStatus: "available"}]},
-    totalAvailable: 6, unavailableCount: 1},
+    carried: {available: true, count: 1, overdueCount: 1},
+    totalAvailable: 7, unavailableCount: 1},
   bookingsToday: { available: true, date: "2026-12-09", total: 2,
     activeCount: 1, truncated: false,
     byStatus: {new: 1, confirmed: 0, assigned: 0, in_progress: 0,
@@ -1550,6 +1531,12 @@ const d = {
            outTime: "06:00", elapsedMinutes: 120,
            expectedReturnAt: "2026-12-09 07:00:00",
            overdue: true, overdueMinutes: 60}]},
+  carriedMovements: {available: true, count: 1, overdueCount: 1,
+    list: [{movementId: "8", shiftId: "3", branchId: "1",
+            branchName: "رمسيس هيلتون", carId: "9", plate: "أ ب ج 123",
+            driverId: "4", driverName: "سائق", lastLocation: "المطار",
+            chainRootId: "8", chainSeq: 1, isChained: false,
+            hoursOut: 26, overdue: true, severity: "high"}]},
   notes: ["ملحوظة"],
   shareText: "تقرير الصباح — Travitell Egypt\\nالإيراد: 1500 ج.م"};
 const rev = morningRevenueHTML(d);
@@ -1567,6 +1554,10 @@ const bk = morningBookingsHTML(d);
 const cars = morningCarsOutHTML(d);
 const share = morningShareHTML(d);
 const print = morningPrintHTML(d);
+const carriedHtml = morningCarriedHTML(d);
+const carriedDenied = morningCarriedHTML({carriedMovements:
+  {available: false, count: 0, overdueCount: 0, list: []}});
+const carriedAbsent = morningCarriedHTML(null);
 console.log(JSON.stringify({
   revenueTotals: rev.includes("1500") && rev.includes("900") && rev.includes("600"),
   revenueZeroBranch: rev.includes("هيلتون الزمالك"),
@@ -1577,10 +1568,15 @@ console.log(JSON.stringify({
   custodyUnavailable: custNone.includes("غير متاح بصلاحياتك"),
   recvAging: recv.includes("7000") && recv.includes("أكثر من 60 يوماً") && recv.includes("تجاوز حد الرصيد"),
   attendanceLists: att.includes("زياد") && att.includes("09:40") && att.includes("موظف غائب") && att.includes("لا يعني غياباً مؤكداً"),
-  alertsPartial: alerts.includes("6 تنبيه") && alerts.includes("غير متاح بصلاحياتك") && alerts.includes("صيانة تنبؤية متأخرة/قريبة"),
+  alertsPartial: alerts.includes("7 تنبيه") && alerts.includes("غير متاح بصلاحياتك") && alerts.includes("صيانة تنبؤية متأخرة/قريبة") && alerts.includes("حركات مرحّلة لسه مفتوحة"),
   bookingsToday: bk.includes("عميل") && bk.includes("10:00") && bk.includes("حجز قائم"),
   carsOutOverdue: cars.includes("متأخرة عن الرجوع المتوقع") && cars.includes("أ ب ج 123"),
   shareWa: share.includes("https://wa.me/?text=") && share.includes("morning-copy"),
+  carriedServerList: carriedHtml.includes("حركات مرحّلة بره") && carriedHtml.includes("المطار") && carriedHtml.includes("متأخرة أكثر من 12 ساعة"),
+  carriedDeniedEmpty: carriedDenied === "",
+  carriedAbsentSafe: carriedAbsent === "",
+  shareCarried: share.includes("حركات مرحّلة بره (1)"),
+  printCarried: print.includes("مرحّلة بره — أ ب ج 123"),
   printLogo: print.includes("MORNING-2026-12-08") && print.includes("assets/logo.svg") && print.includes("تقرير الصباح")
 }));
 '''
@@ -1597,6 +1593,8 @@ if morning_run.returncode == 0:
                 'custodyNoShiftDash', 'safeOwner', 'safeHiddenSupervisor',
                 'custodyUnavailable', 'recvAging', 'attendanceLists',
                 'alertsPartial', 'bookingsToday', 'carsOutOverdue',
+                'carriedServerList', 'carriedDeniedEmpty',
+                'carriedAbsentSafe', 'shareCarried', 'printCarried',
                 'shareWa', 'printLogo']:
         check(morning_out[key] is True, f'morning node check: {key}')
 
@@ -1716,7 +1714,7 @@ for token in ['maintenanceSchedules: []',
               '"maintenanceSchedules"',
               'maintWarnKm: 500, maintWarnDays: 30',
               'id="setMaintWarnKm"', 'id="setMaintWarnDays"',
-              'تنبيه الصيانة التنبؤية (للمالك فقط)',
+              'تنبيه قبل (كم) — 0 = إيقاف',
               'maintWarnKm: maintWarnKm, maintWarnDays: maintWarnDays',
               'MAINT13-BEGIN', 'MAINT13-END',
               'function maintStatusPill', 'function maintRemainText',
@@ -2674,6 +2672,109 @@ check('carried_from_shift_id' in _open_body and 'carriedMovementIds' in _open_bo
       'shifts.open carries open movements from closed shifts of the branch')
 check('movement_payments mp' in _api18 and 'expectedCustody' in _api18,
       'expectedCustody sums cash payment lines with legacy fallback')
+
+# Backend strengthening (migration 19) + frontend adapter alignment:
+# alerts table + owner-only feed, bootstrap paymentEdits[] with
+# old/new snapshot objects, freeSummary/tourismSummary OBJECTS,
+# carriedMovements[] top-level, movement/car chain + out fields,
+# duplicateWarning, room split forcing, tariff zero grep.
+mig19_path = os.path.join(ROOT, 'migration-19-backend-strengthening.sql')
+check(os.path.isfile(mig19_path), 'migration-19-backend-strengthening.sql exists')
+mig19 = open(mig19_path, encoding='utf-8').read() if os.path.isfile(mig19_path) else ''
+for token in ['CREATE TABLE IF NOT EXISTS alerts',
+              'idx_alerts_type_status_created',
+              'details_json TEXT NULL',
+              "status ENUM('open', 'acknowledged', 'resolved')",
+              'ADD INDEX IF NOT EXISTS idx_movements_car_status (car_id, status)',
+              'ADD INDEX IF NOT EXISTS idx_movements_trip_type_date (trip_type, move_date)',
+              'ADD INDEX IF NOT EXISTS idx_movements_carried (carried_from_shift_id, status)',
+              'DELETE FROM settings WHERE setting_key IN',
+              "'tariff_base_egp', 'tariff_per_km_egp'",
+              "'tariff_per_minute_egp', 'tariff_minimum_egp'"]:
+    check(token in mig19, f'migration-19: {token}')
+check('GENERATED ALWAYS' not in mig19.upper(),
+      'migration-19 free of generated columns (MariaDB-safe)')
+for token in ['CREATE TABLE IF NOT EXISTS alerts',
+              'idx_alerts_type_status_created',
+              'KEY idx_movements_car_status (car_id, status)',
+              'KEY idx_movements_trip_type_date (trip_type, move_date)',
+              'KEY idx_movements_carried (carried_from_shift_id, status)']:
+    check(token in schema, f'schema migration-19: {token}')
+for token in ['function createOwnerAlert(', 'function ownerAlertsForBootstrap($user)',
+              'function carriedOpenMovements(', 'function paymentEditsForBootstrap($user)',
+              'function freeSummaryForUser($user)', 'function tourismSummaryForUser($user)',
+              'function chainInfoForMovement(', 'function pendingChainParent(',
+              "'alerts' => ownerAlertsForBootstrap($user)",
+              "'carriedMovements' => $maint ? []",
+              "'paymentEdits' => paymentEditsForBootstrap($user)",
+              "'freeSummary' => freeSummaryForUser($user)",
+              "'tourismSummary' => tourismSummaryForUser($user)",
+              "if (!isOwner($user)) { return []; }",
+              "'type'       => 'carried_movement'",
+              "'message'    =>", "'severity'   => $cm['severity']",
+              "createOwnerAlert(\n        'collection_edit', 'normal',",
+              "$summary['byBeneficiary'] = $byBeneficiary;",
+              "'totalCount' => 0, 'openCount' => 0",
+              "'perCar' => [], 'perDriver' => []",
+              "'totalValue' => 0, 'count' => 0",
+              "'chainSeq'", "'chainRootId'", "'isChained'", "'endedOutside'",
+              "'lastLocation'", "'hoursOut'", "'overdue'", "'editCount'",
+              "'collectionEdited'", "'isOut'", "'chainCount'",
+              "'duplicateWarning' => !empty($duplicateIds)",
+              "'duplicateMovementIds' => $duplicateIds",
+              'function tourismDuplicateIds(']:
+    check(token in api, f'api.php strengthening: {token}')
+check(api.count("'duplicateWarning' => !empty($duplicateIds)") == 2,
+      'duplicateWarning on movements.create and movements.close')
+_alerts_body = api.split('function ownerAlertsForBootstrap($user)', 1)[-1].split('\nfunction ', 1)[0]
+check('isOwner($user)' in _alerts_body and "'message'" in _alerts_body
+      and "'detail'" not in _alerts_body,
+      'bootstrap alerts owner-only, message not detail')
+_payedits_body = api.split('function paymentEditsForBootstrap($user)', 1)[-1].split('\nfunction ', 1)[0]
+for _k in ["'movementId'", "'shiftId'", "'branchId'", "'branchName'",
+           "'carId'", "'plate'", "'driverId'", "'driverName'", "'editedBy'",
+           "'editedByName'", "'reason'", "'old'", "'new'", "'custodyNote'",
+           "'createdAt'"]:
+    check(_k in _payedits_body, f'paymentEdits[] shape: {_k}')
+check("'price' => num0($movement['price'])" in api
+      and "'payments' => $oldLines" in api
+      and "'payments' => $paymentsOut" in api,
+      'payment edit old/new snapshots are {price,pay,currency,casinoCode,payments[]}')
+# Room split forcing: every split line becomes room/EGP server-side,
+# amounts kept and still summing to the price.
+_parse_body = api.split('function parseMovementPayments(', 1)[-1].split('\nfunction ', 1)[0]
+check("$roomOnly = isset($branch['pay_rule']) && $branch['pay_rule'] === 'room';" in _parse_body
+      and "$method = 'room';" in _parse_body
+      and "$currency = 'EGP';" in _parse_body
+      and '$casino = null;' in _parse_body
+      and 'abs(round($sum, 2) - $price) > 0.01' in _parse_body,
+      'room split forcing: all lines room/EGP, sum still equals price')
+# Frontend adapters consume the actual backend shapes.
+for token in ['freeSummary: null', 'carriedMovements: []',
+              'S.carriedMovements = Array.isArray(d.carriedMovements) ? d.carriedMovements : [];',
+              'S.paymentEdits = Array.isArray(d.paymentEdits) ? d.paymentEdits : [];',
+              'S.serverAlerts = Array.isArray(d.alerts) ? d.alerts : [];',
+              'const editOldPrice = e => e && e.old && e.old.price != null',
+              'const editNewPrice = e => e && e.new && e.new.price != null',
+              '(e.old && e.old.payments)', '(e.new && e.new.payments)',
+              'e.custodyNote', 'e.editedByName',
+              'srv.byBeneficiary', 'String(srv.month || "") === month',
+              'srv.perCar', 'srv.perDriver', 'srv.totalValue', 'srv.openCount',
+              'd: a.message || a.detail',
+              'sev === "normal"', 'sev === "low"',
+              'raw.available === false', 'raw.list',
+              'typeof carriedMoves !== "function"',
+              'm.chainSeq', 'm.chainRootId', 'm.isChained', 'm.endedOutside',
+              'm.lastLocation', 'm.hoursOut', 'm.overdue', 'm.editCount',
+              'm.collectionEdited', 'car.isOut', 'car.lastLocation',
+              'car.chainCount', 'r.duplicateWarning',
+              'currency: roomOnly ? "EGP"']:
+    check(token in html, f'index.html adapter: {token}')
+check('S.freeSummary = Array.isArray(d.freeSummary)' not in html
+      and 'srv.byCar || srv.cars' not in html.replace('srv.perCar || srv.byCar || srv.cars', ''),
+      'freeSummary object not discarded; tourism uses perCar/perDriver')
+check('برة' not in html and 'برة' not in api,
+      'label بره everywhere (no برة in api.php/index.html)')
 
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)
