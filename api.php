@@ -270,6 +270,23 @@ function hasKey($b, $keys)
     return false;
 }
 
+/** Arabic-Indic (٠١٢٣) + Eastern (۰۱۲۳) digits -> Latin; ٫ decimal, ٬ thousands. */
+function normDigitsStr($v)
+{
+    if (!is_string($v)) { return $v; }
+    return strtr($v, ['٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4',
+                      '٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
+                      '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4',
+                      '۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9',
+                      '٫'=>'.', '٬'=>'']);
+}
+
+/** Phone/receipt/plate matching key: digits normalised, spaces/dashes dropped. */
+function normMatchKey($v)
+{
+    return preg_replace('/[\s\-()]+/u', '', normDigitsStr(trim((string)$v)));
+}
+
 function vStr($b, $keys, $label, $required = false, $maxLen = 255, $default = '')
 {
     $v = inp($b, $keys, null);
@@ -288,7 +305,8 @@ function vStr($b, $keys, $label, $required = false, $maxLen = 255, $default = ''
 
 function vInt($b, $keys, $label, $required = false, $min = null, $max = null, $default = null)
 {
-    $v = inp($b, $keys, null);
+    $v = normDigitsStr(inp($b, $keys, null));
+    if (is_string($v)) { $v = trim($v); }
     if ($v === null || $v === '') {
         if ($required) { failValidation('حقل «' . $label . '» مطلوب'); }
         return $default;
@@ -304,7 +322,8 @@ function vInt($b, $keys, $label, $required = false, $min = null, $max = null, $d
 
 function vNum($b, $keys, $label, $required = false, $min = null, $max = null, $default = null)
 {
-    $v = inp($b, $keys, null);
+    $v = normDigitsStr(inp($b, $keys, null));
+    if (is_string($v)) { $v = trim($v); }
     if ($v === null || $v === '') {
         if ($required) { failValidation('حقل «' . $label . '» مطلوب'); }
         return $default;
@@ -322,7 +341,7 @@ function vNum($b, $keys, $label, $required = false, $min = null, $max = null, $d
 /** Coordinate: like vNum but keeps 7 decimals (vNum rounds to 2). */
 function vCoord($b, $keys, $label, $min, $max)
 {
-    $v = inp($b, $keys, null);
+    $v = normDigitsStr(inp($b, $keys, null));
     if ($v === null || $v === '' || is_bool($v) || !is_numeric($v)) {
         failValidation('حقل «' . $label . '» مطلوب ولازم يكون رقمًا');
     }
@@ -365,7 +384,7 @@ function vDate($b, $keys, $label, $required = false, $default = null)
         if ($required) { failValidation('حقل «' . $label . '» مطلوب'); }
         return $default;
     }
-    $v = trim((string)$v);
+    $v = trim(normDigitsStr((string)$v));
     $dt = DateTime::createFromFormat('Y-m-d', $v);
     if ($dt === false || $dt->format('Y-m-d') !== $v) {
         failValidation('تاريخ «' . $label . '» غير صالح');
@@ -5262,6 +5281,9 @@ function actionUsersCreate($user)
     }
     $branchIds = vIdList($b, ['branch_ids', 'branchIds'], 'الفروع');
     if ($branchIds === null) { $branchIds = []; }
+    if ($roleCode === 'supervisor' && count($branchIds) === 0) {
+        failValidation('المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل إنشاء الحساب');
+    }
     validateUsername($username);
     validateBranchIdsExist($branchIds);
     $roleId = roleIdByCode($roleCode);
@@ -5309,6 +5331,9 @@ function actionUsersUpdate($user)
     }
     $branchIds = vIdList($b, ['branch_ids', 'branchIds'], 'الفروع');
     if ($branchIds !== null) { validateBranchIdsExist($branchIds); }
+    if ($roleCode === 'supervisor' && $branchIds !== null && count($branchIds) === 0) {
+        failValidation('المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ');
+    }
 
     if ($isSelf && $roleCode !== 'owner') {
         failForbidden('لا يمكنك تخفيض دورك بنفسك');
@@ -5345,6 +5370,9 @@ function actionUsersAssignBranches($user)
     $target = getTargetUser($id);
     $branchIds = vIdList($b, ['branch_ids', 'branchIds'], 'الفروع');
     if ($branchIds === null) { failValidation('قائمة الفروع مطلوبة'); }
+    if (($target['role_code'] ?? '') === 'supervisor' && count($branchIds) === 0) {
+        failValidation('المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ');
+    }
     validateBranchIdsExist($branchIds);
     txBegin();
     replaceUserBranches($id, $branchIds);
@@ -5518,7 +5546,7 @@ function actionCarsCreate($user)
     $branchId = vInt($b, ['branch_id', 'branchId'], 'الفرع', true, 1);
     getBranch($branchId);
     if (!isMaintenance($user)) { requireBranchAccess($user, $branchId); }
-    $plate = vStr($b, ['plate'], 'رقم اللوحة', true, 30);
+    $plate = normDigitsStr(vStr($b, ['plate'], 'رقم اللوحة', true, 30));
     $model = vStr($b, ['model'], 'الموديل', false, 80, '');
     $status = vEnum($b, ['base_status', 'baseStatus', 'status'], 'حالة السيارة',
                     ['available', 'maintenance'], false, 'available');
@@ -5527,6 +5555,11 @@ function actionCarsCreate($user)
     $serviceEvery = vNum($b, ['service_every', 'serviceEvery'], 'الصيانة كل (كم)', false, 0, 1000000, 0);
     $licenseExp = vDate($b, ['license_exp', 'licenseExp'], 'انتهاء الترخيص', false, null);
     $insuranceExp = vDate($b, ['insurance_exp', 'insuranceExp'], 'انتهاء التأمين', false, null);
+    foreach (qAll('SELECT id, plate FROM cars WHERE is_active = 1') as $existingCar) {
+        if (normMatchKey($existingCar['plate']) === normMatchKey($plate)) {
+            failValidation('رقم اللوحة «' . $plate . '» مسجل من قبل لسيارة أخرى');
+        }
+    }
     txBegin();
     q('INSERT INTO cars (branch_id, plate, model, base_status, odometer, last_service_km, service_every, license_exp, insurance_exp, is_active)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
@@ -5552,7 +5585,7 @@ function actionCarsUpdate($user)
         getBranch($branchId);
         requireBranchAccess($user, $branchId);
     }
-    $plate = hasInp($b, ['plate']) ? vStr($b, ['plate'], 'رقم اللوحة', true, 30) : $car['plate'];
+    $plate = hasInp($b, ['plate']) ? normDigitsStr(vStr($b, ['plate'], 'رقم اللوحة', true, 30)) : $car['plate'];
     $model = hasInp($b, ['model']) ? vStr($b, ['model'], 'الموديل', false, 80, '') : $car['model'];
     $status = hasInp($b, ['base_status', 'baseStatus', 'status'])
         ? vEnum($b, ['base_status', 'baseStatus', 'status'], 'حالة السيارة', ['available', 'maintenance'], true)
@@ -5574,6 +5607,11 @@ function actionCarsUpdate($user)
     $isActive = (int)$car['is_active'] === 1;
     if (hasInp($b, ['is_active', 'isActive', 'active'])) {
         $isActive = vBool($b, ['is_active', 'isActive', 'active'], $isActive);
+    }
+    foreach (qAll('SELECT id, plate FROM cars WHERE is_active = 1 AND id <> ?', [$id]) as $existingCar) {
+        if (normMatchKey($existingCar['plate']) === normMatchKey($plate)) {
+            failValidation('رقم اللوحة «' . $plate . '» مسجل من قبل لسيارة أخرى');
+        }
     }
     txBegin();
     q('UPDATE cars SET branch_id = ?, plate = ?, model = ?, base_status = ?, odometer = ?,
@@ -5619,7 +5657,7 @@ function actionDriversCreate($user)
     getBranch($branchId);
     if (!isMaintenance($user)) { requireBranchAccess($user, $branchId); }
     $name = vStr($b, ['name'], 'اسم السائق', true, 120);
-    $phone = vStr($b, ['phone'], 'رقم الهاتف', false, 30, '');
+    $phone = normDigitsStr(vStr($b, ['phone'], 'رقم الهاتف', false, 30, ''));
     txBegin();
     q('INSERT INTO drivers (branch_id, name, phone, is_active) VALUES (?, ?, ?, 1)',
       [$branchId, $name, $phone]);
@@ -5645,7 +5683,7 @@ function actionDriversUpdate($user)
         requireBranchAccess($user, $branchId);
     }
     $name = hasInp($b, ['name']) ? vStr($b, ['name'], 'اسم السائق', true, 120) : $driver['name'];
-    $phone = hasInp($b, ['phone']) ? vStr($b, ['phone'], 'رقم الهاتف', false, 30, '') : $driver['phone'];
+    $phone = hasInp($b, ['phone']) ? normDigitsStr(vStr($b, ['phone'], 'رقم الهاتف', false, 30, '')) : $driver['phone'];
     $isActive = (int)$driver['is_active'] === 1;
     if (hasInp($b, ['is_active', 'isActive', 'active'])) {
         $isActive = vBool($b, ['is_active', 'isActive', 'active'], $isActive);
@@ -6570,12 +6608,15 @@ function detectTripFlags($user, $shift, $car, $driverId, $movementId, $vals, $is
     }
 
     // (c) Duplicate receipt number, global scope, cancelled excluded.
-    $receipt = trim(sstr($vals['receipt']));
+    $receipt = trim(normDigitsStr(sstr($vals['receipt'])));
     if ($receipt !== '') {
+        /* Legacy receipts may be stored with Arabic-Indic digits: match both forms. */
+        $receiptAr = strtr($receipt, ['0'=>'٠','1'=>'١','2'=>'٢','3'=>'٣','4'=>'٤',
+                                       '5'=>'٥','6'=>'٦','7'=>'٧','8'=>'٨','9'=>'٩']);
         $other = qOne("SELECT id FROM movements
-                       WHERE receipt_no = ? AND id <> ? AND status <> 'cancelled'
+                       WHERE receipt_no IN (?, ?) AND id <> ? AND status <> 'cancelled'
                        ORDER BY id ASC LIMIT 1",
-                      [$receipt, (int)$movementId]);
+                      [$receipt, $receiptAr, (int)$movementId]);
         if ($other !== null) {
             $flagId = createTripFlag(
                 $user, $shift, $car, $driverId, $movementId,
@@ -7167,7 +7208,7 @@ function bookingFields($user, $b, $existing)
         ? vStr($b, ['client_name', 'clientName'], 'اسم العميل', true, 150)
         : (string)$existing['client_name'];
     $f['client_phone'] = $pick(['client_phone', 'clientPhone'])
-        ? vStr($b, ['client_phone', 'clientPhone'], 'هاتف العميل', false, 50, '')
+        ? normDigitsStr(vStr($b, ['client_phone', 'clientPhone'], 'هاتف العميل', false, 50, ''))
         : (string)$existing['client_phone'];
     if ($f['client_phone'] !== ''
         && !preg_match('/^[+0-9][0-9\s\-()]{5,24}$/', $f['client_phone'])) {
@@ -7626,7 +7667,7 @@ function actionBookingsAvailability($user)
 /** wa.me number: digits only, Egyptian local 01… becomes 201…. */
 function whatsappNumber($phone)
 {
-    $digits = preg_replace('/\D+/', '', (string)$phone);
+    $digits = preg_replace('/\D+/', '', normDigitsStr((string)$phone));
     if (strpos($digits, '0020') === 0) { $digits = substr($digits, 2); }
     if (strlen($digits) === 11 && $digits[0] === '0') {
         $digits = '20' . substr($digits, 1);
@@ -7779,7 +7820,7 @@ function actionBookingsConvert($user)
             . ') لا يمكن أن يكون أقل من عداد دخول الحركة السابقة ('
             . num0($chainParent['km_in']) . ')');
     }
-    $receipt = vStr($b, ['receipt_no', 'receipt'], 'رقم الإيصال', false, 50, '');
+    $receipt = normDigitsStr(vStr($b, ['receipt_no', 'receipt'], 'رقم الإيصال', false, 50, ''));
     $gap = odometerGap($carId, $kmOut);
     $gapReason = '';
     if ($gap !== null) {
@@ -8048,8 +8089,16 @@ function fleetLiveData($user)
         ];
     }
     list($carScopeSql, $carScopeParams) = fleetScope($user, 'b');
+    $endStateExpr = movementColumnExists('end_state')
+        ? "(SELECT lm.end_state FROM movements lm WHERE lm.car_id = c.id
+             AND lm.status = 'closed' ORDER BY lm.id DESC LIMIT 1)"
+        : 'NULL';
+    $lastToExpr = "(SELECT lm.to_place FROM movements lm WHERE lm.car_id = c.id
+                     AND lm.status = 'closed' ORDER BY lm.id DESC LIMIT 1)";
     foreach (qAll("SELECT c.id, c.plate, c.model, c.branch_id, c.base_status,
-                          om.id AS open_movement_id
+                          om.id AS open_movement_id,
+                          " . $endStateExpr . " AS last_end_state,
+                          " . $lastToExpr . " AS last_to_place
                    FROM cars c
                    JOIN branches b ON b.id = c.branch_id
                    LEFT JOIN movements om ON om.car_id = c.id AND om.status = 'open'
@@ -8063,6 +8112,18 @@ function fleetLiveData($user)
             $branches[$i]['maintenanceCount']++;
         } elseif ($r['open_movement_id'] !== null) {
             $branches[$i]['outCount']++;
+        } elseif (isset($r['last_end_state']) && $r['last_end_state'] === 'outside') {
+            /* بره عند العميل: ليست متاحة — تظهر في القائمة بحالتها ولا تُحسب متاحة */
+            $branches[$i]['available'][] = [
+                'carId' => sid($r['id']),
+                'plate' => sstr($r['plate']),
+                'model' => sstr($r['model']),
+                'isOut' => true,
+                'endedOutside' => true,
+                'lastLocation' => sstr($r['last_to_place']),
+            ];
+            if (!isset($branches[$i]['outsideCount'])) { $branches[$i]['outsideCount'] = 0; }
+            $branches[$i]['outsideCount']++;
         } else {
             $branches[$i]['available'][] = [
                 'carId' => sid($r['id']),
@@ -9307,7 +9368,7 @@ function actionTrackingGenerate($user)
     // Optional client phone for the WhatsApp share link. It is validated
     // and handed back to the authorized staff member only — never stored
     // on the tracking link and never written to the audit log.
-    $phoneIn = trim(vStr($b, ['client_phone', 'clientPhone'], 'هاتف العميل', false, 50, ''));
+    $phoneIn = trim(normDigitsStr(vStr($b, ['client_phone', 'clientPhone'], 'هاتف العميل', false, 50, '')));
     if ($phoneIn !== '' && !preg_match('/^[+0-9][0-9\s\-()]{5,24}$/', $phoneIn)) {
         failValidation('رقم هاتف العميل غير صالح');
     }
@@ -9899,7 +9960,7 @@ function actionRatingsGenerate($user)
     // Optional client phone for the WhatsApp share link. Validated and
     // handed back to the authorized staff member only — never stored
     // on the rating link and never written to the audit log.
-    $phoneIn = trim(vStr($b, ['client_phone', 'clientPhone'], 'هاتف العميل', false, 50, ''));
+    $phoneIn = trim(normDigitsStr(vStr($b, ['client_phone', 'clientPhone'], 'هاتف العميل', false, 50, '')));
     if ($phoneIn !== '' && !preg_match('/^[+0-9][0-9\s\-()]{5,24}$/', $phoneIn)) {
         failValidation('رقم هاتف العميل غير صالح');
     }
@@ -10403,7 +10464,7 @@ function actionMovementsCreate($user)
         ? vStr($b, ['from_place', 'from'], 'من', false, 150, '') : $fromDefault;
     $to = vStr($b, ['to_place', 'to'], 'إلى', false, 150, '');
     $client = vStr($b, ['client_ref', 'client'], 'العميل / الغرفة', false, 150, '');
-    $receipt = vStr($b, ['receipt_no', 'receipt'], 'رقم الإيصال', false, 50, '');
+    $receipt = normDigitsStr(vStr($b, ['receipt_no', 'receipt'], 'رقم الإيصال', false, 50, ''));
     $notes = vStr($b, ['notes'], 'ملاحظات', false, 500, '');
     // Optional pricing fields may be supplied early; they are only finalised at close.
     $price = vNum($b, ['price'], 'السعر', false, 0, 100000000, 0);
@@ -10678,7 +10739,7 @@ function actionMovementsClose($user)
     $client = hasInp($b, ['client_ref', 'client'])
         ? vStr($b, ['client_ref', 'client'], 'العميل / الغرفة', false, 150, '') : sstr($movement['client_ref']);
     $receipt = hasInp($b, ['receipt_no', 'receipt'])
-        ? vStr($b, ['receipt_no', 'receipt'], 'رقم الإيصال', false, 50, '') : sstr($movement['receipt_no']);
+        ? normDigitsStr(vStr($b, ['receipt_no', 'receipt'], 'رقم الإيصال', false, 50, '')) : sstr($movement['receipt_no']);
     $notes = hasInp($b, ['notes'])
         ? vStr($b, ['notes'], 'ملاحظات', false, 500, '') : sstr($movement['notes']);
 
@@ -11682,6 +11743,7 @@ function actionReceivablesPay($user)
     $amount = vNum($b, ['amount'], 'المبلغ', true, 0, 100000000);
     if ($amount <= 0) { failValidation('المبلغ يجب أن يكون أكبر من صفر'); }
     $date = vDate($b, ['payment_date', 'date'], 'تاريخ التحصيل', false, date('Y-m-d'));
+    vNotFutureDate($date, 'تاريخ التحصيل');
     $note = vStr($b, ['note'], 'ملاحظة', false, 255, '');
 
     txBegin();
@@ -11757,7 +11819,7 @@ function actionMaintenanceCreate($user)
     $car = getCar($carId);
     if (!canAccessCar($user, $car)) { failForbidden('هذه السيارة خارج نطاق صلاحياتك'); }
     $type = vStr($b, ['type'], 'نوع الصيانة', true, 100);
-    $cost = vNum($b, ['cost'], 'التكلفة', false, 0, 100000000, 0);
+    $cost = vNum($b, ['cost'], 'التكلفة', true, 0, 100000000);
     $date = vDate($b, ['record_date', 'date'], 'تاريخ الصيانة', false, date('Y-m-d'));
     if ($date > date('Y-m-d')) {
         failValidation('تاريخ الصيانة لا يمكن أن يكون في المستقبل');

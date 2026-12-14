@@ -348,14 +348,20 @@
         .form-grid{grid-template-columns:1fr}
       }
       @media (max-width:560px){.kpis{grid-template-columns:1fr 1fr}.kpi .v{font-size:20px}.search-box input{width:150px}}
+      .tbl-wrap{overflow-x:auto}
+      .tbl-wrap table th:first-child,.tbl-wrap table td:first-child{position:sticky;inset-inline-start:0;background:var(--card);z-index:2;box-shadow:-6px 0 8px -6px rgba(0,0,0,.18)}
+      .tbl-wrap table thead th:first-child{background:var(--card-2);z-index:3}
+      .tbl-wrap table tfoot td:first-child{background:var(--card-2)}
+      td{overflow-wrap:anywhere}
       @media (max-width:640px){
         table.live-tbl{min-width:0}
-        table.live-tbl th,table.live-tbl td{padding:9px 8px}
+        table.live-tbl th,table.live-tbl td{padding:9px 8px;white-space:normal}
         table.live-tbl .driver-cell .av{width:27px;height:27px;font-size:11px}
         table.live-tbl .mini-btn{padding:4px 9px;font-size:12px}
-        table.live-tbl th:nth-child(3),table.live-tbl td:nth-child(3),
-        table.live-tbl th:nth-child(4),table.live-tbl td:nth-child(4),
-        table.live-tbl th:nth-child(5),table.live-tbl td:nth-child(5){display:none}
+        table.live-tbl:not(.att-tbl) th:nth-child(3),table.live-tbl:not(.att-tbl) td:nth-child(3),
+        table.live-tbl:not(.att-tbl) th:nth-child(4),table.live-tbl:not(.att-tbl) td:nth-child(4),
+        table.live-tbl:not(.att-tbl) th:nth-child(5),table.live-tbl:not(.att-tbl) td:nth-child(5){display:none}
+        table.att-tbl{min-width:560px}
       }
       html,body{overflow-x:clip}
       .grid-2>*,.grid-3>*,.grid-2e>*,.kpis>*,.hero-in>*{min-width:0}
@@ -489,12 +495,15 @@
          ============================================================ */
       const $  = (s, c) => (c || document).querySelector(s);
       const $$ = (s, c) => Array.from((c || document).querySelectorAll(s));
-      const fmt = n => (Math.round(n * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
+      const fmt = n => (n == null || n === "" || !isFinite(Number(n))) ? "—" : (Math.round(Number(n) * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
+      /* تطبيع الأرقام العربية (٠١٢٣ والمشرقية ۰۱۲۳) لأرقام لاتينية — بحث وإدخال */
+      const normDigits = s => String(s ?? "").replace(/[٠-٩۰-۹]/g, d => "0123456789"["٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹".indexOf(d) % 10]).replace(/٫/g, ".").replace(/٬/g, "");
+      const normSearch = s => normDigits(s).toLowerCase();
       const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
       const _nowD = new Date(); const _p2 = n => String(n).padStart(2, "0"); const _ds = d => d.getFullYear() + "-" + _p2(d.getMonth() + 1) + "-" + _p2(d.getDate());
       const TODAY = _ds(_nowD), YEST = _ds(new Date(Date.now() - 86400000));
       const CURS = ["EGP", "USD", "EUR"];
-      const CUR_LBL = { EGP: "ج.م", USD: "$", EUR: "€" };
+      const CUR_LBL = { EGP: "جنيه", USD: "دولار", EUR: "يورو" };
       const PAY_LBL = { cash: "نقدي", visa: "فيزا", hotel: "إضافة على الغرفة", casino: "ائتمان كازينو", room: "إضافة على الغرفة" };
       const normPay = m => (m === "hotel" || m === "hotel_credit") ? "room" : m;
       const CASINOS = ["RHC", "LCC", "RCC", "KQC"];
@@ -810,7 +819,7 @@
       /* وردياتي: للمالك الكل — للمشرف وردياته هو فقط (باسمه) */
       const isMyShift = sh => !!sh && !sh.missing && (S.role === "owner" || sh.supervisorId === S.account);
       const canManageShift = sh => isMyShift(sh); // إضافة حركات / إقفال / تقفيل / تعديل عمولات ومصروفات
-      const visibleShifts = () => S.role === "owner" ? S.shifts.slice() : S.shifts.filter(sh => sh.supervisorId === S.account);
+      const visibleShifts = () => S.role === "owner" ? S.shifts.slice() : S.shifts.filter(sh => sh.supervisorId === S.account || sh.receiverId === S.account);
       /* فرع كشف المستحق (ميزة 10): الكازينو يُنسب لفرع الكازينو صاحب
          الكود، وإضافة على الغرفة لفرع الفندق — الخادم يحسبه في
          statementBranchId، وbranchId هو فرع منشأ الحركة */
@@ -848,7 +857,11 @@
           .reduce((a, m) => a + (Number(m.price) || 0), 0);
       }
       /* عمولة حركة واحدة: 5% عموماً و10% لأوردرات الكازينو — بعملة الحركة */
-      const moveCommission = m => (Number(m.price) || 0) * ((paymentsOf(m).some(p => p.method === "casino") ? S.settings.commCasino : S.settings.commNormal) / 100);
+      /* العمولة المخزنة على الحركة (commission_amount) هي الحقيقة — لا إعادة حساب
+         بسعر الكازينو الكلي ولا بنسب اليوم؛ إعادة الحساب فقط لقيود قديمة بلا قيمة مخزنة */
+      const moveCommission = m => (m.commissionAmount != null && isFinite(Number(m.commissionAmount)))
+        ? Number(m.commissionAmount)
+        : (Number(m.price) || 0) * ((paymentsOf(m).some(p => p.method === "casino") ? S.settings.commCasino : S.settings.commNormal) / 100);
       function groupCommission(sid, cid, did) {
         const adj = S.commAdj[expKey(sid, cid, did)];
         if (adj) return adj.value;
@@ -1377,7 +1390,7 @@
         openModal(modalHead("تصحيح العداد — " + (car ? car.plate : ""),
           "كم الخروج " + fmt(m.kmOut) + " · كم الدخول الحالي " + (m.kmIn != null ? fmt(m.kmIn) : "—")) +
           '<form id="ckForm"><div class="modal-b"><div class="form-grid">' +
-          '<div class="field"><label>كيلومتر الدخول الصحيح</label><input type="number" id="ckKmIn" min="0" placeholder="اكتب العداد الصحيح" /><span class="hint" id="ckHint"></span><span class="err"></span></div>' +
+          '<div class="field"><label>كيلومتر الدخول الصحيح</label><input type="number" id="ckKmIn" min="0" step="any" placeholder="اكتب العداد الصحيح" /><span class="hint" id="ckHint"></span><span class="err"></span></div>' +
           '<div class="field full"><label>سبب التصحيح (إجباري)</label><input id="ckReason" placeholder="مثال: اتكتب غلط وقت التقفيل" /><span class="err"></span></div>' +
           '</div></div><div class="modal-f"><button type="submit" class="btn btn-blue">حفظ التصحيح</button>' +
           '<button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>');
@@ -1441,7 +1454,7 @@ function editCollectionModal(moveId) {
             plate: r.plate || "", driverName: r.driverName || "",
             branchId: r.branchId || null, branchName: r.branchName || "",
             date: r.date || "", dailyValue: Number(r.dailyValue) || 0,
-            notes: r.notes || ""
+            status: r.status || "", notes: r.notes || ""
           }));
         }
         return S.movements
@@ -1454,7 +1467,7 @@ function editCollectionModal(moveId) {
               plate: car ? car.plate : "",
               driverName: drv ? drv.name : "",
               branchId: sh ? sh.branchId : null,
-              branchName: br ? br.name : "", date: m.date || "",
+              branchName: br ? br.name : "", date: m.date || "", status: m.status || "",
               dailyValue: Number(m.dailyValue) || 0, notes: m.notes || "" };
           });
       }
@@ -1468,15 +1481,14 @@ function editCollectionModal(moveId) {
             (branchById(f.branchId) && r.branchName === branchById(f.branchId).name)) &&
           (!f.month || String(r.date).slice(0, 7) === f.month) &&
           (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to) &&
-          (!f.q || (r.plate + " " + r.driverName + " " + r.branchName + " " + r.notes).includes(f.q))
+          (!f.q || normSearch(r.plate + " " + r.driverName + " " + r.branchName + " " + r.notes).includes(normSearch(f.q)))
         ).sort((a, b) => a.date < b.date ? 1 : -1);
       }
       function tourismSummaryData(list) {
-        const srv = S.tourismSummary;
+        /* الإجماليات دائماً من الصفوف المعروضة نفسها — لا نطاق خادم مختلف */
+        const srv = null;
         const f = ui.tourism;
-        const useServer = srv && f.branchId === "all" && !f.q && (
-          (f.month && srv.month && String(srv.month) === f.month) ||
-          (!f.month && !f.from && !f.to && !srv.month));
+        const useServer = false;
         const group = (keyOf, labelOf) => {
           const map = {};
           list.forEach(r => {
@@ -1835,12 +1847,12 @@ function editCollectionModal(moveId) {
         { id: "ratings", title: "تقييمات العملاء", group: "الإدارة", roles: ["owner", "supervisor"], perm: "ratings.view", badge: () => { const n = isOwner() ? (S.lowRatingAlerts || []).length : 0; return n ? { t: n + " منخفض" } : null; } },
         { id: "cars", title: "العربيات والصيانة", group: "الإدارة", roles: ["owner", "supervisor", "maintenance"] },
         { id: "branches", title: "إدارة الفروع", group: "الإدارة", roles: ["owner", "supervisor"] },
-        { id: "reports", title: "التقارير", group: "الإدارة", roles: ["owner", "supervisor"] },
+        { id: "reports", title: "التقارير", group: "الإدارة", roles: ["owner", "supervisor"], perm: "reports.view" },
         { id: "profitability", title: "الربحية", group: "الإدارة", roles: ["owner", "supervisor"], perm: "reports.view" },
         { id: "demand", title: "توقع الطلب", group: "الإدارة", roles: ["owner", "supervisor"], perm: "reports.view" },
         { id: "morning", title: "تقرير الصباح", group: "الإدارة", roles: ["owner", "supervisor"], perm: "reports.view" },
         { id: "users", title: "المستخدمون والصلاحيات", group: "الإدارة", roles: ["owner"] },
-        { id: "audit", title: "سجل التعديلات والتنبيهات", group: "الإدارة", roles: ["owner", "supervisor"], badge: () => { const n = scopedAlerts().length; return n ? { t: String(n) } : null; } }
+        { id: "audit", title: "سجل التعديلات والتنبيهات", group: "الإدارة", roles: ["owner", "supervisor"], badge: () => { const n = scopedAlerts().length + (S.odometerAlerts || []).filter(a => a.status !== "resolved").length + (S.tripFlags || []).filter(f => f.status === "open").length + (S.userDevices || []).filter(d => d.status === "pending").length; return n ? { t: String(n) } : null; } }
       ];
       const ui = {
         view: "overview",
@@ -1913,10 +1925,22 @@ function editCollectionModal(moveId) {
         window.scrollTo({ top: 0 });
       }
       function refresh() { renderNav(); RENDER[ui.view](); }
+      /* أي إدخال نصي/رقمي: الأرقام العربية تتحول لاتينية فوراً (بحث، هاتف، إيصال، مبالغ) */
+      document.addEventListener("input", e => {
+        const el = e.target;
+        if (!el || el.tagName !== "INPUT") return;
+        const t = (el.type || "text").toLowerCase();
+        if (!["text", "search", "tel", "number", ""].includes(t)) return;
+        if (typeof el.value !== "string" || !/[٠-٩۰-۹٫٬]/.test(el.value)) return;
+        const pos = el.selectionStart;
+        el.value = normDigits(el.value);
+        try { if (pos != null) el.setSelectionRange(pos, pos); } catch (err) {}
+      }, true);
 
       /* تصدير CSV فعلي (يُفتح في إكسيل) */
       function downloadCSV(filename, rows) {
-        const csv = "﻿" + rows.map(r => r.map(c => '"' + String(c ?? "").replace(/"/g, '""') + '"').join(",")).join("\r\n");
+        const csvCell = c => { let v = String(c ?? ""); if (/^\s*[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+        const csv = "﻿" + rows.map(r => r.map(csvCell).join(",")).join("\r\n");
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
         a.download = filename;
@@ -1945,7 +1969,7 @@ function editCollectionModal(moveId) {
       }
       function sheetHead(serial, title) {
         return '<div class="sh-head"><div class="sh-logo"><img src="assets/logo.svg" alt="Travitell Egypt" width="168" height="89" /><small>لخدمات الليموزين والنقل السياحي</small></div>' +
-          '<div style="text-align:center"><h2>' + esc(title) + '</h2><div class="serial">Nº ' + serial + "</div></div>" +
+          '<div style="text-align:center"><h2>' + esc(title) + '</h2><div class="serial">مسلسل ' + serial + "</div></div>" +
           '<div style="text-align:left;font-weight:700">Travitell Egypt Tours</div></div>';
       }
 </script>
@@ -1973,27 +1997,32 @@ function editCollectionModal(moveId) {
         const collected = pay.cash + pay.visa, deferred = pay.hotel + pay.casino + pay.room;
         const comm = commissionsOn(TODAY, "EGP", bs), exp = expensesOn(TODAY, bs);
         const net = rev - comm - exp;
-        const deltaPct = S.yesterdaySameTime > 0 ? ((rev - S.yesterdaySameTime) / S.yesterdaySameTime * 100).toFixed(1) : null;
+        /* أمس نفس التوقيت: من حركات أمس المقفلة حتى ساعة الآن (الخادم لا يبعته) */
+        const _nowHM = nowT();
+        const yesterdaySameTime = closedMoves(S.movements.filter(m => m.date === YEST && (m.currency || "EGP") === "EGP" && (!bs || bs.has(shiftById(m.shiftId).branchId)) && (!m.inTime || m.inTime <= _nowHM))).reduce((a, m) => a + (Number(m.price) || 0), 0);
+        const deltaPct = yesterdaySameTime > 0 ? ((rev - yesterdaySameTime) / yesterdaySameTime * 100).toFixed(1) : null;
         const closedToday = closedMoves(todayMoves().filter(m => !bs || bs.has(shiftById(m.shiftId).branchId))).length;
         const open = openMoves().filter(m => !bs || bs.has(shiftById(m.shiftId).branchId));
         const myRecvs = S.receivables.filter(r => !bs || bs.has(recvBranchId(r)) || bs.has(r.branchId));
-        const dueTotal = myRecvs.reduce((a, r) => a + recvRemaining(r), 0);
+        const dueTotal = myRecvs.filter(r => recvRemaining(r) > 0).reduce((a, r) => a + recvRemaining(r), 0);
         const dueOver = myRecvs.filter(r => recvRemaining(r) > 0 && recvAgeDays(r) > 30).reduce((a, r) => a + recvRemaining(r), 0);
         const alerts = scopedAlerts();
         const fleetCars = S.cars.filter(c => c.baseStatus !== "maintenance");
+        const outsideCars = fleetCars.filter(c => { const i = carOutInfo(c); return i.isOut && !i.open; }).length;
         const mixRows = [["نقدي", pay.cash, "#f59e0b"], ["فيزا", pay.visa, "#5b8cff"], ["ائتمان كازينو", pay.casino, "#e879c6"], ["إضافة على الغرفة", pay.room + pay.hotel, "#14b8a6"]]
           .map(([l, v, c]) => '<div><div class="mix-row"><span>' + l + '</span><span class="num">' + money(v) + '</span></div><div class="mix-bar"><i style="width:' + (rev ? Math.round(v / rev * 100) : 0) + '%;background:' + c + '"></i></div></div>').join("");
         const branchCards = myBranches().map(b => {
-          const sh = todayShifts().find(s => s.branchId === b.id);
-          const bRev = sh ? shiftRevenueEGP(sh) : 0;
-          const bExp = sh ? shiftExpenses(sh) : 0;
-          const bTrips = sh ? closedMoves(movesOfShift(sh.id)).length : 0;
+          const bShifts = todayShifts().filter(s => s.branchId === b.id);
+          const sh = bShifts.find(s => s.status === "open") || bShifts[bShifts.length - 1];
+          const bRev = bShifts.reduce((a, s) => a + shiftRevenueEGP(s), 0);
+          const bExp = bShifts.reduce((a, s) => a + shiftExpenses(s), 0);
+          const bTrips = bShifts.reduce((a, s) => a + closedMoves(movesOfShift(s.id)).length, 0);
           const bCars = S.cars.filter(c => c.branchId === b.id && c.baseStatus !== "maintenance").length;
           const bOut = openMoves().filter(m => shiftById(m.shiftId).branchId === b.id).length;
           const pct = b.target ? Math.min(100, Math.round(bRev / b.target * 100)) : 0;
           const status = sh ? (sh.status === "open"
-            ? '<span class="pill green"><span class="dotp"></span>وردية ' + sh.type + ' مفتوحة</span>'
-            : '<span class="pill blue">وردية ' + sh.type + ' مقفلة</span>')
+            ? '<span class="pill green"><span class="dotp"></span>وردية ' + sh.type + ' مفتوحة' + (bShifts.length > 1 ? ' · ' + bShifts.length + ' ورديات اليوم' : '') + '</span>'
+            : '<span class="pill blue">وردية ' + sh.type + ' مقفلة' + (bShifts.length > 1 ? ' · ' + bShifts.length + ' ورديات اليوم' : '') + '</span>')
             : '<span class="pill amber"><span class="dotp"></span>لا توجد وردية اليوم</span>';
           return '<article class="card branch"><div class="branch-top">' +
             '<span class="branch-ic"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 21V8l5 3V8l5 3V4h6v17H4z"/><path d="M2 21h20"/></svg></span>' +
@@ -2019,8 +2048,8 @@ function editCollectionModal(moveId) {
           const held = S.shifts.filter(s => s.status === "open" && (!bs || bs.has(s.branchId))).reduce((a, s) => a + shiftCustodyNow(s)[cur], 0);
           const safe = safeBalance(cur);
           return isOwner()
-            ? '<div class="cur-row"><span class="cur-tag">' + cur + '</span><span class="lbl">بأيدي المشرفين ' + money(held, cur) + " · الخزنة " + money(safe, cur) + '</span><span class="amt num">' + money(held + safe, cur) + "</span></div>"
-            : '<div class="cur-row"><span class="cur-tag">' + cur + '</span><span class="lbl">بأيدي المشرفين ' + money(held, cur) + ' · الخزنة: للمالك فقط</span><span class="amt num">' + money(held, cur) + "</span></div>";
+            ? '<div class="cur-row"><span class="cur-tag">' + CUR_LBL[cur] + '</span><span class="lbl">بأيدي المشرفين ' + money(held, cur) + " · الخزنة " + money(safe, cur) + '</span><span class="amt num">' + money(held + safe, cur) + "</span></div>"
+            : '<div class="cur-row"><span class="cur-tag">' + CUR_LBL[cur] + '</span><span class="lbl">بأيدي المشرفين ' + money(held, cur) + ' · الخزنة: للمالك فقط</span><span class="amt num">' + money(held, cur) + "</span></div>";
         }).join("");
         const _wd = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
         const weekData = [];
@@ -2076,7 +2105,7 @@ function editCollectionModal(moveId) {
             '<div class="hero-main"><span class="hero-kicker">' + (S.role === "supervisor" ? "إيراد فروعي اليوم" : "إيراد الفروع اليوم") + '</span>' +
             '<div class="hero-label">' + "إيراد اليوم" + '</div>' +
             '<div class="hero-num"><span class="num">' + fmt(rev) + '</span> <small>ج.م</small></div>' +
-            '<div class="hero-delta">' + (deltaPct === null ? '<span style="color:#a9bcdf;font-size:13px;font-weight:600">لا توجد حركات بعد</span>' : '<span class="delta-pill' + (deltaPct < 0 ? " neg" : "") + '">' + (deltaPct >= 0 ? "▲" : "▼") + " " + Math.abs(deltaPct) + '%</span><span>أمس نفس التوقيت (' + fmt(S.yesterdaySameTime) + ' ج.م) · إجمالي أمس بالكامل ' + fmt(revenueOn(YEST, bs)) + ' ج.م</span>') + '</div>' +
+            '<div class="hero-delta">' + (deltaPct === null ? '<span style="color:#a9bcdf;font-size:13px;font-weight:600">لا توجد حركات بعد</span>' : '<span class="delta-pill' + (deltaPct < 0 ? " neg" : "") + '">' + (deltaPct >= 0 ? "▲" : "▼") + " " + Math.abs(deltaPct) + '%</span><span>أمس نفس التوقيت (' + fmt(yesterdaySameTime) + ' ج.م) · إجمالي أمس بالكامل ' + fmt(revenueOn(YEST, bs)) + ' ج.م</span>') + '</div>' +
             '<div class="hero-split">' +
               '<div class="hs"><div class="t">محصّل</div><div class="v num">' + fmt(collected) + ' ج.م</div></div>' +
               '<div class="hs"><div class="t">مستحقات</div><div class="v num">' + fmt(deferred) + ' ج.م</div></div>' +
@@ -2086,9 +2115,9 @@ function editCollectionModal(moveId) {
             '<p style="margin:2px 0 0;font-size:12px;color:#a9bcdf;font-weight:600">نقدي أجنبي محصّل اليوم: ' + money(todayShifts().filter(s => !bs || bs.has(s.branchId)).reduce((a, s) => a + shiftCash(s, "USD"), 0), "USD") + " · " + money(todayShifts().filter(s => !bs || bs.has(s.branchId)).reduce((a, s) => a + shiftCash(s, "EUR"), 0), "EUR") + '</p></div>' +
           "</div></div>" +
           '<div class="kpis">' +
-            '<div class="kpi"><span class="ic-wrap" style="background:var(--green-bg);color:var(--green)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17l5-6 4 3 7-9"/><path d="M15 5h5v5"/></svg></span><div><div class="t">صافي اليوم</div><div class="v num">' + fmt(net) + ' <small>ج.م</small></div><div class="d up">عمولات ' + fmt(comm) + ' · مصروفات ' + fmt(exp) + "</div></div></div>" +
+            '<div class="kpi"><span class="ic-wrap" style="background:var(--green-bg);color:var(--green)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17l5-6 4 3 7-9"/><path d="M15 5h5v5"/></svg></span><div><div class="t">عمولات ومصروفات اليوم</div><div class="v num">' + fmt(comm + exp) + ' <small>ج.م</small></div><div class="d up">عمولات ' + fmt(comm) + ' · مصروفات ' + fmt(exp) + ' · الصافي في الأعلى</div></div></div>' +
             '<div class="kpi"><span class="ic-wrap" style="background:#e7efff;color:#1559bd"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h11l-3-3M17 16H6l3 3"/></svg></span><div><div class="t">رحلات مكتملة اليوم</div><div class="v num">' + closedToday + ' <small>رحلة</small></div><div class="d up">و' + open.length + ' رحلات جارية الآن</div></div></div>' +
-            '<div class="kpi"><span class="ic-wrap" style="background:var(--amber-bg);color:var(--amber)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16 6.6 9.5A2 2 0 0 1 8.5 8h7a2 2 0 0 1 1.9 1.5L19 16M5 16h14M5 16v4h2.5v-4M16.5 20H19v-4"/></svg></span><div><div class="t">سيارات بره الآن</div><div class="v num">' + open.length + ' <small>من أسطول ' + fleetCars.length + ' سيارات</small></div><div class="d" style="color:var(--amber)">' + (fleetCars.length - open.length) + ' متاحة الآن</div></div></div>' +
+            '<div class="kpi"><span class="ic-wrap" style="background:var(--amber-bg);color:var(--amber)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16 6.6 9.5A2 2 0 0 1 8.5 8h7a2 2 0 0 1 1.9 1.5L19 16M5 16h14M5 16v4h2.5v-4M16.5 20H19v-4"/></svg></span><div><div class="t">سيارات بره الآن</div><div class="v num">' + open.length + ' <small>من أسطول ' + fleetCars.length + ' سيارات</small></div><div class="d" style="color:var(--amber)">' + Math.max(0, fleetCars.length - open.length - outsideCars) + ' متاحة الآن' + (outsideCars ? ' · ' + outsideCars + ' بره عند العميل' : '') + '</div></div></div>' +
             '<div class="kpi"><span class="ic-wrap" style="background:var(--red-bg);color:var(--red)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span><div><div class="t">مستحقات غير محصّلة</div><div class="v num">' + fmt(dueTotal) + ' <small>ج.م</small></div><div class="d down">منها ' + fmt(dueOver) + ' متأخرة أكثر من 30 يوماً</div></div></div>' +
           "</div>" +
           carriedCard +
@@ -2117,16 +2146,15 @@ function editCollectionModal(moveId) {
               (alerts.length ? alerts.slice(0, 3).map(alertHTML).join("") : emptyHTML("لا توجد تنبيهات رقابة حالياً")) + "</div>" +
             "</div>" +
           "</div>" +
-          '<div class="grid-2" style="margin-top:16px">' +
+          '<div style="margin-top:16px">' +
             '<div class="card"><div class="card-h"><h3>إيراد آخر 7 أيام</h3><span class="pill blue">ج.م</span><span class="sp"></span><span style="font-size:12.5px;color:var(--muted);font-weight:700">الأعلى: ' + fmt(Math.max(...weekData.map(x => x.v))) + ' ج.م</span></div><div class="chart-box"><div class="bar-chart">' + weekChart + "</div></div></div>" +
-            '<div class="card"><div class="card-h"><h3>طرق الدفع — اليوم</h3><span class="sp"></span><span style="font-size:12.5px;color:var(--muted);font-weight:700">إجمالي ' + fmt(rev) + ' ج.م</span></div><div class="donut-wrap">' +
-            '<svg width="150" height="150" viewBox="0 0 42 42" role="img" aria-label="رسم دائري لطرق الدفع">' + donutSegs +
-            '<text x="21" y="20.5" text-anchor="middle" font-size="6" font-weight="900" fill="currentColor">' + fmt(rev) + '</text><text x="21" y="26.5" text-anchor="middle" font-size="3.4" font-weight="700" fill="#75839c">ج.م اليوم</text></svg>' +
-            '<div class="legend">' + legend + "</div></div></div>" +
           "</div>";
         bindCommon();
         const _scb = $("#saveCommBtn");
         if (_scb) _scb.onclick = async () => {
+          const _emptySet = ["#setCommN", "#setCommC", "#setTripMinPrice", "#setTripMaxSpeed", "#setRecvAgingDays", "#setMaintWarnKm", "#setMaintWarnDays"].some(sel => { const el = $(sel); return el && String(el.value).trim() === ""; })
+            || $$(".setRecvThreshold").some(el => String(el.value).trim() === "");
+          if (_emptySet) { toast("فيه خانة إعدادات فاضية — املأ كل الخانات (الصفر قيمة مقصودة تُكتب 0) قبل الحفظ", true); return; }
           const n = Number($("#setCommN").value), c = Number($("#setCommC").value);
           if (!(n >= 0 && n <= 100) || !(c >= 0 && c <= 100)) { toast("أدخل نسب عمولة صحيحة بين 0 و100", true); return; }
           const mp = Number($("#setTripMinPrice").value), ms = Number($("#setTripMaxSpeed").value);
@@ -2268,7 +2296,7 @@ function editCollectionModal(moveId) {
           });
       }
       RENDER.shifts = function () {
-        const list = visibleShifts().sort((a, b) => (a.date + a.serial) < (b.date + b.serial) ? 1 : -1);
+        const list = visibleShifts().sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1));
         const cards = list.map(sh => {
           const b = branchById(sh.branchId);
           const now = shiftCustodyNow(sh);
@@ -2277,7 +2305,8 @@ function editCollectionModal(moveId) {
           const diffBadge = d && CURS.some(cur => d[cur] !== 0)
             ? '<span class="pill red">فرق مسجل: ' + CURS.filter(cur => d[cur] !== 0).map(cur => (d[cur] > 0 ? "+" : "−") + fmt(Math.abs(d[cur])) + " " + CUR_LBL[cur]).join(" · ") + "</span>" : "";
           const statusPill = sh.status === "open" ? '<span class="pill green"><span class="dotp"></span>مفتوحة</span>'
-            : '<span class="pill blue">مقفلة ومُسلّمة</span>';
+            : sh.handoverConfirmed ? '<span class="pill blue">مقفلة ومُسلّمة ومؤكدة</span>'
+            : '<span class="pill amber">مقفلة — بانتظار تأكيد الاستلام</span>';
           const openCount = movesOfShift(sh.id).filter(m => m.status === "open").length;
           const carriedHere = movesOfShift(sh.id).filter(m => isCarriedMove(m))
             .sort((a, b) => (hoursOutOf(b) || 0) - (hoursOutOf(a) || 0));
@@ -2338,14 +2367,14 @@ function editCollectionModal(moveId) {
         }
         const openable = S.role === "supervisor" ? myBranches() : hotelBranches();
         const lastClosed = bid => S.shifts.filter(s => s.branchId === bid && s.status === "closed")
-          .sort((a, b) => (a.date + a.serial) < (b.date + b.serial) ? 1 : -1)[0];
+          .sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1))[0];
         const lastOut = bid => { const c = lastClosed(bid); return c ? shiftCustodyOut(c) : { EGP: 0, USD: 0, EUR: 0 }; };
         const iAmSup = S.role === "supervisor";
         openModal(modalHead("فتح وردية جديدة") +
           '<form id="shiftForm"><div class="modal-b"><div class="form-grid">' +
           '<div class="field"><label>الفرع</label><select id="sfBranch">' + openable.map(b => '<option value="' + b.id + '">' + esc(b.name) + "</option>").join("") + '</select></div>' +
-          '<div class="field"><label>نوع الوردية</label><select id="sfType"><option>صباحية</option><option>مسائية</option></select></div>' +
-          '<div class="field"><label>التاريخ</label><input type="date" id="sfDate" value="' + TODAY + '" /></div>' +
+          '<div class="field"><label>نوع الوردية</label><select id="sfType"><option' + (new Date().getHours() < 15 ? " selected" : "") + '>صباحية</option><option' + (new Date().getHours() >= 15 ? " selected" : "") + '>مسائية</option></select></div>' +
+          '<div class="field"><label>التاريخ</label><input type="date" id="sfDate" value="' + TODAY + '" max="' + TODAY + '" /></div>' +
           '<div class="field"><label>المشرف المسؤول عن الوردية (إلزامي)</label>' +
             (iAmSup
               ? '<input type="hidden" id="sfSup" value="' + esc(S.account) + '" /><div class="ok-box">' + esc(userName()) + '</div>'
@@ -2404,7 +2433,7 @@ function editCollectionModal(moveId) {
         const saved = { counted: null, receiverId: "", note: "" };
         const readForm = () => {
           const counted = {};
-          CURS.forEach(cur => { const el = $("#cnt_" + cur); counted[cur] = el ? Math.max(Number(el.value) || 0, 0) : Math.max(now[cur], 0); });
+          CURS.forEach(cur => { const el = $("#cnt_" + cur); counted[cur] = el && String(el.value).trim() !== "" ? Math.max(Number(normDigits(el.value)) || 0, 0) : null; });
           saved.counted = counted;
           if ($("#csReceiver")) saved.receiverId = $("#csReceiver").value;
           if ($("#csNote")) saved.note = $("#csNote").value;
@@ -2432,9 +2461,9 @@ function editCollectionModal(moveId) {
             '<div class="tbl-wrap"><table style="min-width:0"><thead><tr><th>العملة</th><th>عهدة أول الوردية</th><th>+ نقدي محصّل</th><th>− مصروفات / مسحوبات</th><th>= المتوقع</th><th>المعدود فعلياً</th></tr></thead><tbody>' +
             CURS.map(cur => {
               const ded = (cur === "EGP" ? shiftExpenses(sh) : 0) + (sh.withdrawn[cur] || 0);
-              const val = saved.counted ? saved.counted[cur] : Math.max(now[cur], 0);
-              return "<tr><td><span class='cur-tag'>" + cur + "</span></td><td class='num'>" + fmt(sh.custodyIn[cur]) + "</td><td class='num'>" + fmt(shiftCash(sh, cur)) + "</td><td class='num'>" + fmt(ded) + "</td><td class='num'><b>" + fmt(now[cur]) + "</b></td>" +
-                "<td><input class='cell-inp' type='number' min='0' step='any' id='cnt_" + cur + "' value='" + val + "' /></td></tr>";
+              const val = saved.counted && saved.counted[cur] != null ? saved.counted[cur] : "";
+              return "<tr><td><span class='cur-tag'>" + CUR_LBL[cur] + "</span></td><td class='num'>" + fmt(sh.custodyIn[cur]) + "</td><td class='num'>" + fmt(shiftCash(sh, cur)) + "</td><td class='num'>" + fmt(ded) + "</td><td class='num'><b>" + fmt(now[cur]) + "</b></td>" +
+                "<td><input class='cell-inp' type='number' min='0' step='any' required placeholder='اكتب المعدود' id='cnt_" + cur + "' value='" + val + "' /><div class='cnt-diff' id='diff_" + cur + "' style='font-size:11.5px;font-weight:800;margin-top:4px'></div></td></tr>";
             }).join("") +
             "</tbody></table></div>" + (custodyHasNegative(now)
               ? '<div class="warn-box" style="margin-top:10px">رصيد عهدة بالسالب — مصروفات مرحّلة</div>' : "") +
@@ -2448,6 +2477,18 @@ function editCollectionModal(moveId) {
             '<div class="warn-box" style="margin-top:12px">التقفيل نهائي</div>' +
             "</div>" +
             '<div class="modal-f"><button type="submit" class="btn btn-red">تقفيل الوردية وتسليم العهدة</button><button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>', true);
+          CURS.forEach(cur => {
+            const inp = $("#cnt_" + cur), out = $("#diff_" + cur);
+            const updDiff = () => {
+              if (!inp || !out) return;
+              if (String(inp.value).trim() === "") { out.textContent = "المتوقع " + fmt(now[cur]) + " — اكتب المعدود فعلياً"; out.style.color = "var(--muted)"; return; }
+              const d = Math.round(((Number(normDigits(inp.value)) || 0) - Math.max(now[cur], 0)) * 100) / 100;
+              out.textContent = d === 0 ? "مطابق للمتوقع ✓" : (d > 0 ? "زيادة " : "عجز ") + fmt(Math.abs(d)) + " " + CUR_LBL[cur];
+              out.style.color = d === 0 ? "var(--green)" : "var(--red)";
+            };
+            if (inp) inp.oninput = updDiff;
+            updDiff();
+          });
           $$("[data-sc-capture]").forEach(btn => btn.onclick = () => {
             readForm();
             const kind = btn.dataset.scCapture;
@@ -2470,6 +2511,12 @@ function editCollectionModal(moveId) {
           $("#closeForm").onsubmit = e => {
             e.preventDefault();
             const counted = readForm();
+            if (CURS.some(cur => counted[cur] == null)) {
+              const err = $("#csErr");
+              err.style.display = "block";
+              err.textContent = "اكتب النقدية المعدودة فعلياً لكل عملة (الصفر يُكتب 0) — الخانة لا تُملأ تلقائياً بالمتوقع";
+              return;
+            }
             const receiverId = $("#csReceiver").value;
             const receiverUser = S.users.find(u => u.id === receiverId);
             const receiver = receiverUser ? receiverUser.name : $("#csReceiver").selectedOptions[0].textContent;
@@ -2562,7 +2609,7 @@ function editCollectionModal(moveId) {
             "<td class='num'>" + fmt(m.kmOut) +
               (m.kmGap ? '<div style="margin-top:4px"><span class="pill red" title="المتوقع ' + fmt(m.kmGap.expectedKm) + ' كم — الفعلي ' + fmt(m.kmGap.actualKm) + ' كم — السبب: ' + esc(m.kmGap.reason) + '">فرق عداد ' + signedKm(m.kmGap.diffKm) + "</span></div>" : "") +
               (m.tripFlags ? '<div style="margin-top:4px"><span class="pill ' + (m.tripFlags.openCount ? "red" : "gray") + '" title="تنبيهات رحلة مشبوهة على هذه الحركة — راجعها من صفحة سجل التعديلات والتنبيهات">رحلة مشبوهة' + (m.tripFlags.count > 1 ? " ×" + m.tripFlags.count : "") + (m.tripFlags.openCount ? "" : " (تمت مراجعتها)") + "</span></div>" : "") +
-              "</td><td class='num'>" + (m.kmIn != null ? fmt(m.kmIn) : "—") + "</td><td class='num'>" + (kmTrip != null ? kmTrip + " كم" : "—") + "</td>" +
+              "</td><td class='num'>" + (m.kmIn != null ? fmt(m.kmIn) : "—") + "</td><td class='num'>" + (kmTrip != null ? fmt(kmTrip) + " كم" : "—") + "</td>" +
             "<td>" + esc(m.from) + " ← " + esc(m.to) + "</td>" +
             "<td class='num key-num'>" + priceCell + "</td>" +
             "<td>" + payPill(m) + "</td><td>" + esc(m.client || "—") + "</td><td class='num'>" + esc(m.receipt) + "</td>" +
@@ -2576,8 +2623,8 @@ function editCollectionModal(moveId) {
         if (ui.manifestStatus !== "all") list = list.filter(m => m.status === ui.manifestStatus);
         if (ui.manifestEditedOnly && isOwner()) list = list.filter(m => isCollectionEdited(m));
         if (ui.manifestQ) {
-          const q = ui.manifestQ;
-          list = list.filter(m => (carById(m.carId).plate + driverById(m.driverId).name + (m.client || "") + m.to + m.receipt).includes(q));
+          const q = normSearch(ui.manifestQ);
+          list = list.filter(m => normSearch(carById(m.carId).plate + " " + driverById(m.driverId).name + " " + (m.client || "") + " " + m.to + " " + (m.receipt || "")).includes(q));
         }
         list.sort((a, b) => (a.outTime || "") < (b.outTime || "") ? -1 : 1);
         const groups = new Map();
@@ -2606,11 +2653,15 @@ function editCollectionModal(moveId) {
       RENDER.manifest = function () {
         const visShifts = visibleShifts();
         if (!visShifts.length) { $("#contentRoot").innerHTML = '<h1 class="page-title">الحركات — المانيفستو اليومي</h1><div class="card">' + emptyHTML(S.role === "supervisor" && !myBranches().length ? "حسابك غير مرتبط بأي فرع بعد — المدير (المالك) لازم يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات» قبل ما تقدر تفتح وردية وتسجّل حركات" : S.role === "supervisor" ? "لا توجد ورديات باسمك بعد — افتح وردية أولاً لتسجيل الحركات (تظهر هنا وردياتك أنت فقط)" : "لا توجد بيانات بعد — افتح وردية أولاً لتسجيل الحركات") + '<div style="padding:0 18px 22px;text-align:center"><button class="btn btn-gold" data-act="open-shift">فتح وردية</button></div></div>'; bindCommon(); return; }
-        const sh = visShifts.find(s => s.id === ui.manifestShift) || visShifts[visShifts.length - 1];
+        const _sortedShifts = visShifts.slice().sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1));
+        const sh = visShifts.find(s => s.id === ui.manifestShift) || _sortedShifts.find(s => s.status === "open") || _sortedShifts[0];
         ui.manifestShift = sh.id;
         const list = filteredManifest();
-        const totalEGP = list.filter(m => m.status === "closed" && (m.currency || "EGP") === "EGP").reduce((a, m) => a + (Number(m.price) || 0), 0);
-        const shiftOpts = visShifts.slice().sort((a, b) => (a.date + a.serial) < (b.date + b.serial) ? 1 : -1)
+        const totalEGP = list.filter(m => m.status === "closed" && (m.currency || "EGP") === "EGP" && tripTypeOf(m) === "paid").reduce((a, m) => a + (Number(m.price) || 0), 0);
+        const totalTourism = list.filter(m => m.status !== "cancelled" && tripTypeOf(m) === "tourism").reduce((a, m) => a + (Number(m.dailyValue) || 0), 0);
+        const totalUSD = list.filter(m => m.status === "closed" && m.currency === "USD").reduce((a, m) => a + (Number(m.price) || 0), 0);
+        const totalEUR = list.filter(m => m.status === "closed" && m.currency === "EUR").reduce((a, m) => a + (Number(m.price) || 0), 0);
+        const shiftOpts = visShifts.slice().sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1))
           .map(s => '<option value="' + s.id + '"' + (s.id === sh.id ? " selected" : "") + ">" + branchById(s.branchId).name + " — " + s.type + " · " + s.date + " · مسلسل " + s.serial + " · المشرف " + esc(s.supervisor) + (s.status === "open" ? " (مفتوحة)" : " (مقفلة)") + "</option>").join("");
         const mine = canManageShift(sh);
         const carriedHere = movesOfShift(sh.id).filter(m => isCarriedMove(m))
@@ -2653,13 +2704,13 @@ function editCollectionModal(moveId) {
             "<span class='sp'></span>" +
             (sh.status === "open" && mine ? '<button class="btn btn-gold" data-act="add-move">+ حركة جديدة</button>' : "") +
             '<button class="btn btn-ghost" data-act="export-manifest">تصدير CSV</button>' +
-            '<button class="btn btn-ghost" data-act="print-manifest">طباعة المانيفستو</button>' +
+            '<button class="btn btn-ghost" data-act="print-manifest">تنزيل نسخة للطباعة (المانيفستو)</button>' +
           "</div>" +
           carriedStrip +
           '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr>' +
           "<th>م</th><th>رقم السيارة</th><th>اسم السائق</th><th>خروج</th><th>دخول</th><th>كم خروج</th><th>كم دخول</th><th>كم الرحلة</th><th>بيان الرحلة</th><th>السعر</th><th>طريقة الدفع</th><th>العميل / الغرفة</th><th>رقم الإيصال</th><th>ملاحظات</th><th>اعتماد المشرف</th><th>إجراءات</th>" +
           "</tr></thead><tbody>" + (list.length ? manifestRows(list) : "") + "</tbody>" +
-          '<tfoot><tr><td colspan="9">إجمالي السعر — مقفلة</td><td class="num">' + fmt(totalEGP) + ' ج.م</td><td colspan="6"></td></tr></tfoot></table></div>' +
+          '<tfoot><tr><td colspan="9">إجمالي أسعار الحركات المدفوعة المقفلة المعروضة (جنيه) — لا يشمل يوميات السياحة ولا العملات الأجنبية</td><td class="num">' + fmt(totalEGP) + ' جنيه</td><td colspan="6">' + (totalTourism ? 'يوميات سياحة معروضة: ' + fmt(totalTourism) + ' جنيه · ' : '') + (totalUSD ? 'دولار: ' + fmt(totalUSD) + ' · ' : '') + (totalEUR ? 'يورو: ' + fmt(totalEUR) : '') + '</td></tr></tfoot></table></div>' +
           (list.length ? "" : emptyHTML("لا توجد حركات مطابقة للفلاتر الحالية")) + "</div>";
         $("#mfShift").onchange = e => { ui.manifestShift = e.target.value; refresh(); };
         $("#mfQ").oninput = e => { ui.manifestQ = e.target.value.trim(); const pos = e.target.selectionStart; RENDER.manifest(); const q = $("#mfQ"); q.focus(); q.setSelectionRange(pos, pos); };
@@ -2680,7 +2731,7 @@ function editCollectionModal(moveId) {
         const rows = list.map(r =>
           "<tr><td><span class='plate'>" + esc(r.plate) + "</span></td><td>" + esc(r.driverName) +
           "</td><td class='num'>" + esc(r.date) + "</td><td>" + esc(r.branchName) +
-          "</td><td class='num key-num'>" + money(r.dailyValue) + "</td><td>" + esc(r.notes || "—") + "</td></tr>").join("");
+          "</td><td class='num key-num'>" + money(r.dailyValue) + "</td><td>" + (r.status === "open" ? '<span class="pill amber">مفتوحة</span>' : r.status === "closed" ? '<span class="pill green">مقفلة</span>' : esc(r.status || "—")) + "</td><td>" + esc(r.notes || "—") + "</td></tr>").join("");
         const periodLbl = ui.tourism.month ? ui.tourism.month : "الفترة المعروضة";
         const summaryTable = (title, data, labelHead) =>
           '<div class="card"><div class="card-h"><h3>' + title + "</h3></div>" +
@@ -2701,24 +2752,28 @@ function editCollectionModal(moveId) {
             '<div class="field"><label>إلى تاريخ</label><input type="date" class="inline-inp" id="tdTo" value="' + esc(ui.tourism.to) + '" /></div>' +
             '<div class="search-box"><input id="tdQ" type="text" placeholder="ابحث برقم السيارة أو السائق…" value="' + esc(ui.tourism.q) + '" /></div>' +
             "<span class='sp'></span>" +
+            '<button class="btn btn-ghost" id="tdClear">مسح الفلاتر</button>' +
             '<button class="btn btn-ghost" data-act="export-tourism">تصدير CSV / Excel</button>' +
           "</div>" +
           '<div class="kpis" style="margin-top:0;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">' +
             '<div class="kpi"><div><div class="t">إجمالي ' + esc(periodLbl) + '</div><div class="v num">' + fmt(total) + " <small>ج.م</small></div></div></div>" +
             '<div class="kpi"><div><div class="t">عدد اليوميات</div><div class="v num">' + fmt(sum.count) + "</div></div></div>" +
             '<div class="kpi"><div><div class="t">السيارات</div><div class="v num">' + fmt(sum.cars) + "</div></div></div>" +
-            '<div class="kpi"><div><div class="t">متوسط اليومية</div><div class="v num">' + fmt(sum.avg) + " <small>ج.م</small></div></div></div>" +
+            '<div class="kpi"><div><div class="t">متوسط اليومية (المعروض)</div><div class="v num">' + fmt(sum.avg) + " <small>ج.م</small></div></div></div>" +
+            '<div class="kpi"><div><div class="t">آخر تاريخ معروض</div><div class="v num" style="font-size:17px">' + esc(list.length ? list.map(r => r.date).sort().pop() : "—") + "</div></div></div>" +
           "</div>" +
           '<div class="grid-2e" style="margin-top:16px">' +
             summaryTable("ملخص السيارات — " + periodLbl, sum.byCar, "السيارة") +
             summaryTable("ملخص السائقين — " + periodLbl, sum.byDriver, "السائق") +
           "</div>" +
           '<div class="card" style="margin-top:16px"><div class="tbl-wrap"><table class="wide"><thead><tr>' +
-          "<th>رقم السيارة</th><th>السائق</th><th>التاريخ</th><th>الفرع</th><th>قيمة اليومية</th><th>ملاحظات</th>" +
+          "<th>رقم السيارة</th><th>السائق</th><th>التاريخ</th><th>الفرع</th><th>قيمة اليومية</th><th>الحالة</th><th>ملاحظات</th>" +
           "</tr></thead><tbody>" + rows + "</tbody>" +
-          '<tfoot><tr><td colspan="4">الإجمالي (' + fmt(list.length) + ' يومية)</td><td class="num key-num">' + money(total) + "</td><td></td></tr></tfoot></table></div>" +
+          '<tfoot><tr><td colspan="4">إجمالي المعروض (' + fmt(list.length) + ' يومية' + (list.length ? ' · آخر تاريخ ' + esc(list.map(r => r.date).sort().pop()) : '') + ')</td><td class="num key-num">' + money(total) + "</td><td></td><td></td></tr></tfoot></table></div>" +
           (list.length ? "" : emptyHTML("لا توجد يوميات سياحة مطابقة")) + "</div>";
         $("#tdBranch").onchange = e => { ui.tourism.branchId = e.target.value; RENDER.tourism(); };
+        const tdClear = $("#tdClear");
+        if (tdClear) tdClear.onclick = () => { ui.tourism = { branchId: "all", from: "", to: "", q: "", month: "" }; RENDER.tourism(); };
         $("#tdMonth").onchange = e => {
           ui.tourism.month = e.target.value;
           if (e.target.value) { ui.tourism.from = ""; ui.tourism.to = ""; }
@@ -2747,7 +2802,7 @@ function editCollectionModal(moveId) {
           const branchId = pShift ? pShift.branchId : null;
           if (!sh || sh.status !== "open" || !canManageShift(sh) || sh.branchId !== branchId) {
             sh = S.shifts.filter(x => x.branchId === branchId && x.status === "open" && canManageShift(x))
-              .sort((a, b) => (a.date + a.serial) < (b.date + b.serial) ? 1 : -1)[0] || null;
+              .sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1))[0] || null;
           }
           if (!sh) { toast("افتح وردية مفتوحة في فرع العربية أولاً لبدء أوردر جديد من بره", true); return; }
           ui.manifestShift = sh.id;
@@ -2788,7 +2843,7 @@ function editCollectionModal(moveId) {
                 (busy ? " (في رحلة الآن)" : "") + "</option>";
             }).join("") + '</select><span class="err"></span></div>' +
           '<div class="field"><label>وقت الخروج</label><input type="text" id="mvOutTime" value="' + nowT() + '" /></div>' +
-          '<div class="field"><label>كيلومتر الخروج</label><input type="number" id="mvKmOut" min="0" /><span class="hint" id="kmHint"></span><span class="err"></span></div>' +
+          '<div class="field"><label>كيلومتر الخروج</label><input type="number" id="mvKmOut" min="0" step="any" required /><span class="hint" id="kmHint"></span><span class="err"></span></div>' +
           '<div class="field full" id="mvGapWrap" style="display:none;grid-column:1/-1"><label>سبب فرق العداد (إجباري)</label><input id="mvGapReason" placeholder="مثال: العربية اتحركت داخل الجراج" /><span class="hint" id="mvGapHint"></span><span class="err"></span></div>' +
           '<div class="field"><label>من</label><input id="mvFrom" value="' + esc(parent ? (lastLocationOfMove(parent) || parent.to) : branchById(sh.branchId).name) + '" /></div>' +
           '<div class="field"><label>إلى</label><input id="mvTo" placeholder="مثال: مطار القاهرة — صالة 3" /><span class="err"></span></div>' +
@@ -2830,7 +2885,7 @@ function editCollectionModal(moveId) {
           const bid = $("#mvBranch").value;
           if (bid === sh.branchId) return;
           const target = S.shifts.filter(x => x.branchId === bid && x.status === "open" && canManageShift(x))
-            .sort((a, b) => (a.date + a.serial) < (b.date + b.serial) ? 1 : -1)[0];
+            .sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1))[0];
           if (!target) {
             toast("لا توجد وردية مفتوحة في " + branchById(bid).name + " — افتح وردية هناك أولاً", true);
             $("#mvBranch").value = sh.branchId;
@@ -2906,7 +2961,8 @@ function editCollectionModal(moveId) {
         $("#mvForm").onsubmit = async e => {
           e.preventDefault(); clearErrs(e.target);
           const car = carById(carSel.value), drv = driverById($("#mvDriver").value);
-          const kmOut = Number(kmInp.value);
+          const kmOut = Number(normDigits(kmInp.value));
+          if (String(kmInp.value).trim() === "" || !(kmOut > 0)) return fieldErr(kmInp, "كيلومتر الخروج مطلوب ولازم يكون أكبر من صفر — اكتب قراءة العداد الفعلية");
           const tripType = $("#mvTripType").value;
           const beneficiary = $("#mvBeneficiary").value.trim();
           if (tripType === "free" && !beneficiary) return fieldErr($("#mvBeneficiary"), "المستفيد إجباري في الفري الإداري");
@@ -2918,7 +2974,7 @@ function editCollectionModal(moveId) {
           if (!$("#mvTo").value.trim()) return fieldErr($("#mvTo"), "أدخل وجهة الرحلة (إلى)");
           const rcpt = $("#mvReceipt").value.trim();
           if (!rcpt) return fieldErr($("#mvReceipt"), "رقم الإيصال مطلوب");
-          if (S.movements.some(m => m.receipt === rcpt && m.status !== "cancelled")) return fieldErr($("#mvReceipt"), "رقم الإيصال " + rcpt + " مستخدم من قبل — أرقام الإيصالات لا تتكرر");
+          if (S.movements.some(m => normDigits(m.receipt || "") === normDigits(rcpt) && m.status !== "cancelled")) return fieldErr($("#mvReceipt"), "رقم الإيصال " + rcpt + " مستخدم من قبل — أرقام الإيصالات لا تتكرر");
           const mvPrice = tripType === "paid"
             ? ($("#mvPrice").value === "" ? 0 : Number($("#mvPrice").value)) : 0;
           if (!(mvPrice >= 0)) return fieldErr($("#mvPrice"), "أدخل سعراً صحيحاً أو اتركه فارغاً");
@@ -3014,7 +3070,7 @@ function editCollectionModal(moveId) {
             '<select id="cmEndState"><option value="returned">رجوع للفرع</option>' +
             '<option value="outside">إنهاء عند العميل — العربية لسه بره</option></select></div>' +
           '<div class="field"><label>وقت الإنهاء</label><input id="cmInTime" value="' + nowT() + '" /></div>' +
-          '<div class="field"><label>كيلومتر الدخول</label><input type="number" id="cmKmIn" min="0" placeholder="اكتب عداد الدخول" value="" /><span class="hint" id="cmKmHint"></span><span class="err"></span></div>' +
+          '<div class="field"><label>كيلومتر الدخول</label><input type="number" id="cmKmIn" min="0" step="any" placeholder="اكتب عداد الدخول" value="" /><span class="hint" id="cmKmHint"></span><span class="err"></span></div>' +
           (m.kmGap
             ? '<div class="warn-box" style="grid-column:1/-1;display:block">فرق عداد: المتوقع ' + fmt(m.kmGap.expectedKm) + " كم — الفعلي " + fmt(m.kmGap.actualKm) + " كم — الفرق " + signedKm(m.kmGap.diffKm) + " — السبب: " + esc(m.kmGap.reason) + "</div>"
             : '<div class="field full" id="cmGapWrap" style="display:' + (closeHasGap ? "block" : "none") + ';grid-column:1/-1"><label>سبب فرق العداد (إجباري)</label><input id="cmGapReason" placeholder="مثال: السيارة اتحركت داخل الجراج / خطأ في تسجيل الدخول السابق" /><span class="hint" id="cmGapHint">' +
@@ -3105,7 +3161,7 @@ function editCollectionModal(moveId) {
       function manifestPrintHTML(sh) {
         const list = movesOfShift(sh.id).filter(m => m.status !== "cancelled");
         const rows = list.map((m, i) => {
-          const kmT = m.kmIn != null ? (m.kmIn - m.kmOut) : "—";
+          const kmT = m.kmIn != null ? fmt(m.kmIn - m.kmOut) : "—";
           return "<tr><td>" + (i + 1) + "</td><td>" + esc(carById(m.carId).plate) + "</td><td>" + esc(driverById(m.driverId).name) + "</td>" +
             "<td>" + esc(m.outTime) + "</td><td>" + (m.inTime || "—") + "</td><td>" + fmt(m.kmOut) + "</td><td>" + (m.kmIn != null ? fmt(m.kmIn) : "—") + "</td><td>" + kmT + "</td>" +
             "<td>" + esc(m.from) + " ← " + esc(m.to) + "</td><td>" + (tripTypeOf(m) === "tourism" ? fmt(Number(m.dailyValue) || 0) : tripTypeOf(m) === "free" ? "فري" : (m.price != null ? fmt(m.price) : "—")) + "</td>" +
@@ -3124,6 +3180,10 @@ function editCollectionModal(moveId) {
           const k = expKey(sh.id, m.carId, m.driverId);
           if (!keys.includes(k)) keys.push(k);
         });
+        /* صفوف مصروفات بلا حركات مقفلة تظهر أيضاً — مطابقة للعهدة */
+        Object.keys(S.expenses).filter(k => k.startsWith(sh.id + "|")).forEach(k => {
+          if (!keys.includes(k)) keys.push(k);
+        });
         return keys.map(k => {
           const [, cid, did] = k.split("|");
           const ms = closedMoves(movesOfShift(sh.id)).filter(m => m.carId === cid && m.driverId === did);
@@ -3132,7 +3192,7 @@ function editCollectionModal(moveId) {
             .reduce((x, p) => x + p.amount, 0), 0);
           return {
             key: k, carId: cid, driverId: did, moves: ms,
-            kmOut: Math.min(...ms.map(m => m.kmOut)), kmIn: Math.max(...ms.map(m => m.kmIn)),
+            kmOut: ms.length ? Math.min(...ms.map(m => m.kmOut)) : null, kmIn: ms.length ? Math.max(...ms.map(m => m.kmIn)) : null, kmTrip: ms.reduce((a, m) => a + Math.max(0, (Number(m.kmIn) || 0) - (Number(m.kmOut) || 0)), 0),
             cashEGP: sum("cash", "EGP"), cashUSD: sum("cash", "USD"), cashEUR: sum("cash", "EUR"),
             visa: sum("visa"), hotel: sum("hotel"), room: sum("room"), casino: sum("casino"),
             commission: groupCommission(sh.id, cid, did),
@@ -3225,7 +3285,7 @@ function editCollectionModal(moveId) {
         if (b.driverId) assignBits.push(esc(b.driverName) +
           (b.driverPhone ? ' <span class="num" style="color:var(--muted)">' + esc(b.driverPhone) + "</span>" : ""));
         const dispatchedLine = b.dispatchedAt
-          ? '<div style="font-size:11.5px;color:var(--green);font-weight:700">أُرسل للسائق واتساب ' +
+          ? '<div style="font-size:11.5px;color:var(--green);font-weight:700">فُتح رابط واتساب للسائق ' +
             esc(b.dispatchedAt.slice(0, 16)) +
             (b.dispatchedByName ? " · " + esc(b.dispatchedByName) : "") + "</div>" : "";
         const cancelLine = b.status === "cancelled" && b.cancelReason
@@ -3413,7 +3473,7 @@ function editCollectionModal(moveId) {
           const payload = {
             branch_id: branchSel.value,
             client_name: $("#bkClient").value.trim(),
-            client_phone: $("#bkPhone").value.trim(),
+            client_phone: normDigits($("#bkPhone").value.trim()),
             room_no: $("#bkRoom").value.trim(),
             pickup_at: $("#bkPickup").value,
             duration_minutes: Number($("#bkDuration").value) || 60,
@@ -3577,7 +3637,7 @@ function editCollectionModal(moveId) {
           openShifts.map(sh => '<option value="' + sh.id + '">وردية ' + esc(sh.type) +
             " · مسلسل " + sh.serial + " · " + esc(sh.supervisor) + "</option>").join("") + "</select></div>" +
           '<div class="field"><label>وقت الخروج</label><input id="bkOutTime" value="' + nowT() + '" /></div>' +
-          '<div class="field"><label>كيلومتر الخروج</label><input type="number" id="bkKmOut" min="0" value="' +
+          '<div class="field"><label>كيلومتر الخروج</label><input type="number" id="bkKmOut" min="0" step="any" value="' +
           (car ? car.odometer : 0) + '" /><span class="hint" id="bkKmHint"></span><span class="err"></span></div>' +
           '<div class="field"><label>رقم الإيصال</label><input id="bkReceipt" value="' + nextReceipt() + '" /></div>' +
           '<div class="field full" id="bkGapWrap" style="display:none;grid-column:1/-1">' +
@@ -3605,6 +3665,7 @@ function editCollectionModal(moveId) {
         $("#bkConvertForm").onsubmit = async e => {
           e.preventDefault(); clearErrs(e.target);
           const last = car ? lastKmIn(car.id) : null;
+          if (String(kmInp.value).trim() === "" || !(Number(normDigits(kmInp.value)) > 0)) return fieldErr(kmInp, "كيلومتر الخروج مطلوب ولازم يكون أكبر من صفر");
           const gapReason = $("#bkGapReason").value.trim();
           if (last != null && kmGapDiff(Number(kmInp.value), last) !== 0 && !gapReason) {
             $("#bkGapWrap").style.display = "";
@@ -3614,10 +3675,10 @@ function editCollectionModal(moveId) {
             const r = await api("bookings.convert", {
               booking_id: b.id,
               shift_id: $("#bkShift").value,
-              km_out: Number(kmInp.value),
+              km_out: Number(normDigits(kmInp.value)),
               odometer_gap_reason: gapReason,
               out_time: $("#bkOutTime").value.trim() || nowT(),
-              receipt: $("#bkReceipt").value.trim(),
+              receipt: normDigits($("#bkReceipt").value.trim()),
               notes: $("#bkConvertNotes").value.trim(),
               expected_return_at: $("#bkExpectedReturn").value || "",
             });
@@ -3757,7 +3818,7 @@ function editCollectionModal(moveId) {
         genBtn.onclick = async () => {
           genBtn.disabled = true;
           try {
-            const payload = { client_phone: $("#trkPhone").value.trim() };
+            const payload = { client_phone: normDigits($("#trkPhone").value.trim()) };
             if (kind === "booking") payload.booking_id = id;
             else payload.movement_id = id;
             const r = await api("tracking.generate", payload);
@@ -3923,7 +3984,7 @@ function editCollectionModal(moveId) {
         genBtn.onclick = async () => {
           genBtn.disabled = true;
           try {
-            const payload = { client_phone: $("#ratePhone").value.trim() };
+            const payload = { client_phone: normDigits($("#ratePhone").value.trim()) };
             if (kind === "booking") payload.booking_id = id;
             else payload.movement_id = id;
             const r = await api("ratings.generate", payload);
@@ -4027,14 +4088,14 @@ function editCollectionModal(moveId) {
               String(r.stars) !== ui.ratingStars) return false;
           return true;
         });
-        const avg = all.length
-          ? all.reduce((a, r) => a + r.stars, 0) / all.length : null;
-        const lowCount = all.filter(r => r.stars <= 2).length;
+        const avg = list.length
+          ? list.reduce((a, r) => a + r.stars, 0) / list.length : null;
+        const lowCount = list.filter(r => r.stars <= 2).length;
         const chips =
-          '<span class="pill amber">المعروض: ' + list.length + " تقييم</span> " +
-          '<span class="pill blue">المتوسط: ' +
-          (avg == null ? "لا توجد تقييمات بعد" : avg.toFixed(2) + " من 5") + "</span> " +
-          '<span class="pill red">منخفض (نجمتين أو أقل): ' + lowCount + "</span>";
+          '<span class="pill amber">المعروض بعد الفلاتر: ' + list.length + " تقييم</span> " +
+          '<span class="pill blue">متوسط المعروض: ' +
+          (avg == null ? "لا توجد تقييمات مطابقة" : avg.toFixed(2) + " من 5") + "</span> " +
+          '<span class="pill red">منخفض في المعروض (نجمتين أو أقل): ' + lowCount + "</span>";
         const rows = list.map(r => {
           let commentHTML = '<span style="color:var(--muted);font-weight:700">بدون تعليق</span>';
           if (r.comment) {
@@ -4154,6 +4215,7 @@ function editCollectionModal(moveId) {
         });
       }
       async function fleetPing(movementId, btn) {
+        if (!confirm("مشاركة موقعك الحالي الآن؟ هيتسجل آخر موقع للرحلة ويظهر للإدارة.")) return;
         if (!hasPerm("fleet.ping")) {
           toast("مشاركة موقع الرحلة غير مفتوحة لحسابك — المدير يقدر يفتحها لك شخصياً", true);
           return;
@@ -4238,13 +4300,12 @@ function editCollectionModal(moveId) {
           (overdue ? '<span class="pill red">متأخرة</span>' : '<span class="pill blue">بره الآن</span>') +
           (chainSeq && chainSeq > 1 ? '<span class="pill blue">أوردر تالي ' + arDigits(chainSeq) + "</span>" : "") +
           (chainCount > 1 ? '<span class="pill blue">سلسلة ' + arDigits(chainCount) + "</span>" : "") +
-          '<span class="sp"></span>' + trackBtn + pingBtn +
-          '<button class="btn btn-ghost btn-sm" disabled title="السيارة في حركة مفتوحة">أوردر جديد من بره</button></div>' +
+          '<span class="sp"></span>' + trackBtn + pingBtn + '</div>' +
           '<div style="padding:0 18px 16px">' +
           '<div class="kv"><span>السائق</span><b>' + esc(o.driverName) + phone + "</b></div>" +
           '<div class="kv"><span>الفرع</span><b>' + esc(o.branchName) + "</b></div>" +
           '<div class="kv"><span>بيان الرحلة</span><b>' + statement + "</b></div>" + client +
-          (lastLoc ? '<div class="kv"><span>آخر موقع</span><b>' + esc(lastLoc) + "</b></div>" : "") +
+          (lastLoc && normSearch(lastLoc) !== normSearch(o.to || "") ? '<div class="kv"><span>آخر موقع</span><b>' + esc(lastLoc) + "</b></div>" : "") +
           (mv && isCarriedMove(mv)
             ? '<div class="kv"><span>مرحّلة</span><b style="color:' +
               (isOverdueMove(mv) ? "var(--red)" : "var(--amber)") + '">' +
@@ -4295,11 +4356,14 @@ function editCollectionModal(moveId) {
           branchList = branches.filter(b => b.branchId === ui.fleetBranch);
         }
         const overdueNow = outList.filter(o => o.expectedReturnTs != null && Date.now() > o.expectedReturnTs).length;
-        const availableNow = branchList.reduce((a, b) => a + b.availableCount, 0);
+        const _outsideIn = list => (list || []).filter(c => { const co = S.cars.find(x => String(x.id) === String(c.id ?? c.carId ?? "") || x.plate === c.plate); if (!co) return !!c.isOut; const i = carOutInfo(co); return i.isOut && !i.open; }).length;
+        const availableNow = branchList.reduce((a, b) => a + Math.max(0, b.availableCount - _outsideIn(b.available)), 0);
+        const outsideNow = branchList.reduce((a, b) => a + _outsideIn(b.available), 0);
         const maintenanceNow = branchList.reduce((a, b) => a + b.maintenanceCount, 0);
         const chips =
           '<span class="pill blue">بره الآن: ' + outList.length + "</span> " +
           '<span class="pill green">متاحة: ' + availableNow + "</span> " +
+          (outsideNow ? '<span class="pill red">بره عند العميل: ' + outsideNow + "</span> " : "") +
           '<span class="pill red">متأخرة عن الرجوع: ' + overdueNow + "</span> " +
           '<span class="pill amber">في الصيانة: ' + maintenanceNow + "</span>";
         const branchOpts = '<option value="all">كل الفروع</option>' + branches.map(b =>
@@ -4341,8 +4405,7 @@ function editCollectionModal(moveId) {
                 if (info.open) {
                   return '<div class="kv"><span>' + esc(c.plate) +
                     (c.model ? " — " + esc(c.model) : "") +
-                    '</span><b><span class="pill blue">في رحلة الآن</span> ' +
-                    '<button class="mini-btn" disabled title="السيارة في حركة مفتوحة">أوردر جديد من بره</button></b></div>';
+                    '</span><b><span class="pill blue">في رحلة الآن</span></b></div>';
                 }
                 if (info.isOut) {
                   return '<div class="kv"><span>' + esc(c.plate) +
@@ -4363,14 +4426,15 @@ function editCollectionModal(moveId) {
               }).join("");
             }
             return '<div class="card"><div class="card-h"><h3>' + esc(b.branchName) + "</h3>" +
-              '<span class="pill green">متاحة ' + b.availableCount + "</span>" +
+              '<span class="pill green">متاحة ' + Math.max(0, b.availableCount - _outsideIn(b.available)) + "</span>" +
+              (_outsideIn(b.available) ? '<span class="pill red">بره عند العميل ' + _outsideIn(b.available) + "</span>" : "") +
               '<span class="pill blue">بره ' + b.outCount + "</span>" +
               '<span class="pill amber">صيانة ' + b.maintenanceCount + "</span></div>" +
               '<div style="padding:0 18px 16px">' + list + "</div></div>";
           }).join("");
           body =
             '<div class="sec-head"><h2>السيارات اللي بره الآن</h2><span class="rule"></span></div>' + outHTML +
-            '<div class="sec-head"><h2>السيارات المتاحة حسب الفرع</h2><span class="rule"></span></div>' +
+            '<div class="sec-head"><h2>السيارات حسب الفرع (المتاحة والبره عند العميل)</h2><span class="rule"></span></div>' +
             '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">' + availHTML + "</div>";
         }
         $("#contentRoot").innerHTML =
@@ -4390,7 +4454,8 @@ function editCollectionModal(moveId) {
       RENDER.revenue = function () {
         const visShifts = visibleShifts();
         if (!visShifts.length) { $("#contentRoot").innerHTML = '<h1 class="page-title">كشف الإيراد</h1><div class="card">' + emptyHTML(S.role === "supervisor" ? "يظهر هنا كشف إيراد وردياتك أنت فقط — افتح وردية باسمك أولاً (ورديات المشرفين الآخرين لا تظهر لك)" : "لا توجد بيانات بعد — يظهر كشف الإيراد بعد فتح وردية وإقفال أول حركة فيها") + '<div style="padding:0 18px 22px;text-align:center"><button class="btn btn-gold" data-act="open-shift">فتح وردية</button></div></div>'; bindCommon(); return; }
-        const sh = visShifts.find(s => s.id === ui.revenueShift) || visShifts[visShifts.length - 1];
+        const _sortedRv = visShifts.slice().sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1));
+        const sh = visShifts.find(s => s.id === ui.revenueShift) || _sortedRv.find(s => s.status === "open") || _sortedRv[0];
         ui.revenueShift = sh.id;
         const groups = shiftGroups(sh);
         const T = groups.reduce((a, g) => ({
@@ -4400,13 +4465,13 @@ function editCollectionModal(moveId) {
           tolls: a.tolls + g.exp.tolls, parking: a.parking + g.exp.parking, fuel: a.fuel + g.exp.fuel, other: a.other + g.exp.other
         }), { cashEGP: 0, cashUSD: 0, cashEUR: 0, visa: 0, hotel: 0, room: 0, casino: 0, commission: 0, tolls: 0, parking: 0, fuel: 0, other: 0 });
         const revEGP = shiftRevenueEGP(sh);
-        const opExp = T.tolls + T.parking + T.fuel + T.other;
+        const opExp = shiftExpenses(sh); /* كل صفوف المصروفات مثل العهدة — حتى بلا حركات مقفلة */
         const totalExp = opExp + T.commission;
         const netShift = revEGP - totalExp;
         const settle = sh.custodyIn.EGP + shiftCash(sh, "EGP") - opExp - (sh.withdrawn.EGP || 0);
         /* التعديل: مشرف الوردية على ورديته المفتوحة فقط — والمالك على أي وردية (بسبب مسجل) */
         const canEdit = isOwner() || (sh.status === "open" && canManageShift(sh));
-        const shiftOpts = visShifts.slice().sort((a, b) => (a.date + a.serial) < (b.date + b.serial) ? 1 : -1)
+        const shiftOpts = visShifts.slice().sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1))
           .map(s => '<option value="' + s.id + '"' + (s.id === sh.id ? " selected" : "") + ">مسلسل " + s.serial + " — " + branchById(s.branchId).name + " · " + s.type + " · " + s.date + " · المشرف " + esc(s.supervisor) + (s.status === "open" ? " (جارية)" : "") + "</option>").join("");
         const expInp = (g, f) => canEdit
           ? '<input class="cell-inp" type="number" min="0" value="' + g.exp[f] + '" data-exp="' + f + '" data-key="' + g.key + '" />'
@@ -4414,7 +4479,7 @@ function editCollectionModal(moveId) {
         const rows = groups.map((g, i) => {
           const adj = S.commAdj[g.key];
           return "<tr><td class='num'>" + (i + 1) + "</td><td><span class='plate'>" + esc(carById(g.carId).plate) + "</span></td><td>" + esc(driverById(g.driverId).name) + "</td>" +
-            "<td class='num'>" + fmt(g.kmOut) + "</td><td class='num'>" + fmt(g.kmIn) + "</td><td class='num'>" + fmt(g.kmIn - g.kmOut) + "</td>" +
+            "<td class='num'>" + fmt(g.kmOut) + "</td><td class='num'>" + fmt(g.kmIn) + "</td><td class='num'>" + fmt(g.kmTrip) + "</td>" +
             "<td class='num'>" + fmt(g.cashEGP) + "</td><td class='num'>" + fmt(g.cashUSD) + "</td><td class='num'>" + fmt(g.cashEUR) + "</td>" +
             "<td class='num'>" + fmt(g.visa) + "</td><td class='num'>" + fmt(g.room + g.hotel) + "</td><td class='num'>" + fmt(g.casino) + "</td>" +
             "<td class='num'><b>" + fmt(g.commission) + "</b>" + (g.commForeign.length ? "<div style='font-size:11px;color:var(--muted)'>" + g.commForeign.map(x => "+ " + fmt(x.v) + " " + CUR_LBL[x.cur]).join(" · ") + "</div>" : "") +
@@ -4425,10 +4490,10 @@ function editCollectionModal(moveId) {
         }).join("");
         $("#contentRoot").innerHTML =
           '<h1 class="page-title">كشف الإيراد</h1>' +
-          '<p class="page-sub">كشف مسلسل Nº ' + sh.serial + "</p>" +
+          '<p class="page-sub">كشف مسلسل ' + sh.serial + "</p>" +
           '<div class="toolbar"><select class="inline-sel" id="rvShift">' + shiftOpts + "</select>" +
           '<span style="font-size:13px;font-weight:700;color:var(--muted)">' + branchById(sh.branchId).name + " · وردية " + sh.type + " · " + sh.date + " · المشرف: " + esc(sh.supervisor) + " · الحالة: " + (sh.status === "open" ? "مفتوحة (قيد التحرير)" : "مقفلة") + "</span><span class='sp'></span>" +
-          '<button class="btn btn-blue" data-act="print-revenue">طباعة الكشف</button></div>' +
+          '<button class="btn btn-blue" data-act="print-revenue">تنزيل نسخة للطباعة (الكشف)</button></div>' +
           (groups.length
             ? '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr><th>م</th><th>رقم السيارة</th><th>اسم السائق</th><th>كم خروج</th><th>كم دخول</th><th>كم الوردية</th><th>نقدي جنيه</th><th>نقدي دولار</th><th>نقدي يورو</th><th>فيزا</th><th>إضافة على الغرفة</th><th>ائتمان كازينو</th><th>العمولة</th><th>كارتة</th><th>باركينج</th><th>بنزين</th><th>أخرى</th><th>ملاحظات</th></tr></thead><tbody>' + rows + "</tbody>" +
               '<tfoot><tr><td colspan="6">الإجمالي</td><td class="num">' + fmt(T.cashEGP) + '</td><td class="num">' + fmt(T.cashUSD) + '</td><td class="num">' + fmt(T.cashEUR) + '</td><td class="num">' + fmt(T.visa) + '</td><td class="num">' + fmt(T.room + T.hotel) + '</td><td class="num">' + fmt(T.casino) + '</td><td class="num">' + fmt(T.commission) + '</td><td class="num">' + fmt(T.tolls) + '</td><td class="num">' + fmt(T.parking) + '</td><td class="num">' + fmt(T.fuel) + '</td><td class="num">' + fmt(T.other) + '</td><td></td></tr></tfoot></table></div>' +
@@ -4461,12 +4526,12 @@ function editCollectionModal(moveId) {
         const groups = shiftGroups(sh);
         const T = groups.reduce((a, g) => ({ commission: a.commission + g.commission, op: a.op + g.exp.tolls + g.exp.parking + g.exp.fuel + g.exp.other,
           tolls: a.tolls + g.exp.tolls, parking: a.parking + g.exp.parking, fuel: a.fuel + g.exp.fuel, other: a.other + g.exp.other,
-          kmShift: a.kmShift + (g.kmIn - g.kmOut),
+          kmShift: a.kmShift + g.kmTrip,
           cashEGP: a.cashEGP + g.cashEGP, cashUSD: a.cashUSD + g.cashUSD, cashEUR: a.cashEUR + g.cashEUR, visa: a.visa + g.visa, hotel: a.hotel + g.hotel, room: a.room + g.room, casino: a.casino + g.casino }),
           { commission: 0, op: 0, tolls: 0, parking: 0, fuel: 0, other: 0, kmShift: 0, cashEGP: 0, cashUSD: 0, cashEUR: 0, visa: 0, hotel: 0, room: 0, casino: 0 });
-        const revEGP = shiftRevenueEGP(sh), totalExp = T.op + T.commission, net = revEGP - totalExp;
+        const revEGP = shiftRevenueEGP(sh), totalExp = shiftExpenses(sh) + T.commission, net = revEGP - totalExp;
         const rows = groups.map((g, i) => "<tr><td>" + (i + 1) + "</td><td>" + esc(carById(g.carId).plate) + "</td><td>" + esc(driverById(g.driverId).name) + "</td>" +
-          "<td>" + fmt(g.kmOut) + "</td><td>" + fmt(g.kmIn) + "</td><td>" + fmt(g.kmIn - g.kmOut) + "</td><td>" + fmt(g.cashEGP) + "</td><td>" + fmt(g.cashUSD) + "</td><td>" + fmt(g.cashEUR) + "</td>" +
+          "<td>" + fmt(g.kmOut) + "</td><td>" + fmt(g.kmIn) + "</td><td>" + fmt(g.kmTrip) + "</td><td>" + fmt(g.cashEGP) + "</td><td>" + fmt(g.cashUSD) + "</td><td>" + fmt(g.cashEUR) + "</td>" +
           "<td>" + fmt(g.visa) + "</td><td>" + fmt(g.room + g.hotel) + "</td><td>" + fmt(g.casino) + "</td>" +
           "<td>" + fmt(g.commission) + "</td><td>" + fmt(g.exp.tolls) + "</td><td>" + fmt(g.exp.parking) + "</td><td>" + fmt(g.exp.fuel) + "</td><td>" + fmt(g.exp.other) + "</td><td></td></tr>").join("");
         /* صف الإجمالي: عمولة + كارتة + باركينج + بنزين + أخرى = إجمالي المصروفات */
@@ -4495,8 +4560,8 @@ function editCollectionModal(moveId) {
           '<div class="modal-f"><button type="submit" class="btn btn-blue">حفظ التعديل</button><button type="button" class="btn btn-ghost" data-act="reset-comm" data-key="' + key + '">إعادة للتلقائي</button><button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>');
         $("#acForm").onsubmit = async e => {
           e.preventDefault();
-          const v = Number($("#acVal").value), r = $("#acReason").value.trim();
-          if (!(v >= 0)) return fieldErr($("#acVal"), "أدخل قيمة صحيحة");
+          const v = Number(normDigits($("#acVal").value)), r = $("#acReason").value.trim();
+          if (String($("#acVal").value).trim() === "" || !(v >= 0)) return fieldErr($("#acVal"), "أدخل قيمة العمولة المعدّلة — الخانة الفاضية غير صالحة (الصفر يُكتب 0)");
           if (!r) return fieldErr($("#acReason"), "سبب التعديل إجباري — يُسجَّل في سجل التعديلات");
           const res = await mutate("commission.adjust", { shift_id: sid, car_id: cid, driver_id: did, value: v, reason: r }, "عُدّلت العمولة وسُجّل السبب على الخادم");
           if (res) { closeModal(); refresh(); }
@@ -4515,28 +4580,30 @@ function editCollectionModal(moveId) {
           return '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3>' + esc(branchById(sh.branchId).name) + '</h3><div class="sup">المشرف: ' + esc(sh.supervisor) + " · وردية " + sh.type + " · مسلسل " + sh.serial + "</div></div>" +
             '<span class="pill green"><span class="dotp"></span>عهدة جارية</span></div>' +
             custodyNegNote(now) +
-            CURS.map(cur => '<div class="kv"><span>رصيد العهدة الحالي — ' + cur + '</span><b class="num">' + money(now[cur], cur) + '</b></div>').join("") +
+            '<div class="kv"><span>تاريخ الوردية</span><b class="num">' + esc(sh.date) + '</b></div>' +
+            CURS.map(cur => '<div class="kv"><span>رصيد العهدة الحالي — ' + CUR_LBL[cur] + '</span><b class="num">' + money(now[cur], cur) + '</b></div>' +
+              '<div style="font-size:12px;color:var(--muted);font-weight:700;padding:2px 0 8px">افتتاحي ' + fmt(sh.custodyIn[cur]) + ' + نقدي محصّل ' + fmt(shiftCash(sh, cur)) + (cur === "EGP" ? ' − مصروفات ' + fmt(shiftExpenses(sh)) : '') + ' − مسحوبات للخزنة ' + fmt(sh.withdrawn[cur] || 0) + ' = ' + fmt(now[cur]) + ' ' + CUR_LBL[cur] + '</div>').join("") +
             '<div class="row-actions">' + (isOwner()
               ? '<button class="btn btn-gold btn-sm" data-act="withdraw" data-id="' + sh.id + '">سحب إلى الخزنة</button>'
               : '<span class="pill gray">السحب للخزنة بصلاحية المالك فقط</span>') + "</div></article>";
         }).join("");
         const log = S.withdrawals.slice().sort((a, b) => a.date < b.date ? 1 : -1).map(w =>
-          "<tr><td class='num'>" + w.date + "</td><td>" + esc(branchById(w.branchId) ? branchById(w.branchId).name : "—") + "</td><td><span class='cur-tag'>" + w.currency + "</span></td><td class='num'><b>" + fmt(w.amount) + "</b></td><td>" + esc(w.by) + "</td><td>" + esc(w.note || "") + "</td></tr>").join("");
+          "<tr><td class='num'>" + w.date + "</td><td>" + esc(branchById(w.branchId) ? branchById(w.branchId).name : "—") + "</td><td><span class='cur-tag'>" + (CUR_LBL[w.currency] || w.currency) + "</span></td><td class='num'><b>" + fmt(w.amount) + "</b></td><td>" + esc(w.by) + "</td><td>" + esc(w.note || "") + "</td></tr>").join("");
         $("#contentRoot").innerHTML =
           '<h1 class="page-title">العهدة والخزنة</h1>' +
           (pendingMine.length ? '<div class="card" style="margin-bottom:16px;border-color:var(--gold)"><div class="card-h"><h3>تسليمات بانتظار تأكيدك</h3><span class="pill amber">' + pendingMine.length + ' عهدة مسلّمة باسمك</span></div>' +
             pendingMine.map(sh => '<div class="kv" style="padding-inline:18px"><span>' + esc(branchById(sh.branchId).name) + " — وردية " + sh.type + " · مسلسل " + sh.serial + " · سلّمها " + esc(sh.supervisor) + ": رصيد مرحّل <b class='num'>" + custodyLine(shiftCustodyOut(sh)) + "</b> " + custodyNegNote(shiftCustodyOut(sh)) + '</span><button class="btn btn-gold btn-sm" data-act="confirm-handover" data-id="' + sh.id + '">تأكيد استلام العهدة</button></div>').join("") + "</div>" : "") +
           '<div class="grid-3">' + (cards || '<div class="card">' + emptyHTML(S.role === "supervisor" ? "لا توجد ورديات مفتوحة باسمك الآن" : "لا توجد ورديات مفتوحة الآن") + "</div>") +
-          '<article class="card branch" style="background:var(--navy);color:#fff;border-color:var(--navy)"><div class="branch-top"><div style="flex:1"><h3 style="color:#fff">الخزنة الرئيسية</h3><div class="sup" style="color:#8fa5c9">للمالك فقط</div></div>' +
+          (isOwner() ? '<article class="card branch" style="background:var(--navy);color:#fff;border-color:var(--navy)"><div class="branch-top"><div style="flex:1"><h3 style="color:#fff">الخزنة الرئيسية</h3><div class="sup" style="color:#8fa5c9">إجمالي المسحوب للخزنة</div></div>' +
           '<span class="pill gold" style="background:var(--gold-2);color:#231500">صلاحية المالك</span></div>' +
           (isOwner()
-            ? CURS.map(cur => '<div class="kv" style="border-color:rgba(255,255,255,.15)"><span>رصيد الخزنة — ' + cur + '</span><b class="num" style="color:#fcd34d">' + money(safeBalance(cur), cur) + "</b></div>").join("") +
+            ? CURS.map(cur => '<div class="kv" style="border-color:rgba(255,255,255,.15)"><span>إجمالي المسحوب للخزنة — ' + CUR_LBL[cur] + '</span><b class="num" style="color:#fcd34d">' + money(safeBalance(cur), cur) + "</b></div>").join("") +
               '<div style="font-size:12px;color:#8fa5c9;font-weight:600">عدد عمليات السحب المسجلة: ' + S.withdrawals.length + " عملية</div>"
-            : '<div class="kv" style="border-color:rgba(255,255,255,.15)"><span>رصيد الخزنة</span><b style="color:#fcd34d">يظهر للمالك فقط</b></div>') + "</article></div>" +
+            : '') + "</article>" : "") + "</div>" +
           '<div class="sec-head"><h2>صور تقفيل الورديات المقفلة</h2><span class="rule"></span></div>' +
           (() => {
             const closedVisible = S.shifts.filter(sh => sh.status === "closed" && canViewClosePhotos(sh))
-              .slice().sort((a, b) => (a.date + a.serial) < (b.date + b.serial) ? 1 : -1).slice(0, 12);
+              .slice().sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1)).slice(0, 12);
             if (!closedVisible.length) {
               return '<div class="card">' + emptyHTML("لا توجد ورديات مقفلة بعد — صور التقفيل (النقدية المعدودة + كشف الإيراد) تظهر هنا بعد تقفيل أول وردية") + "</div>";
             }
@@ -4545,10 +4612,10 @@ function editCollectionModal(moveId) {
               '<div class="sup">مسلسل ' + sh.serial + ' · ' + sh.date + ' · المشرف: ' + esc(sh.supervisor) + '</div></div></div>' +
               closePhotoThumbsHTML(sh) + "</article>").join("") + "</div>";
           })() +
-          '<div class="sec-head"><h2>سجل حركات السحب إلى الخزنة</h2><span class="rule"></span></div>' +
           (isOwner()
-            ? '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>الفرع</th><th>العملة</th><th>المبلغ</th><th>بواسطة</th><th>ملاحظات</th></tr></thead><tbody>' + (log || '<tr><td colspan="6">لا توجد عمليات سحب مسجلة بعد</td></tr>') + "</tbody></table></div></div>"
-            : '<div class="card">' + emptyHTML("سجل حركات السحب إلى الخزنة يظهر للمالك فقط") + "</div>");
+            ? '<div class="sec-head"><h2>سجل حركات السحب إلى الخزنة</h2><span class="rule"></span></div>' +
+              '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>الفرع</th><th>العملة</th><th>المبلغ</th><th>بواسطة</th><th>ملاحظات</th></tr></thead><tbody>' + (log || '<tr><td colspan="6">لا توجد عمليات سحب مسجلة بعد</td></tr>') + "</tbody></table></div></div>"
+            : "");
         bindCommon();
       };
       function withdrawModal(shiftId) {
@@ -4639,7 +4706,7 @@ function editCollectionModal(moveId) {
         const serial = generated && generated.id ? generated.id : "معاينة — لم يُصدَر بعد";
         const genMeta = generated
           ? "<span>أصدره: " + esc(generated.generatedBy || "—") + " · " + esc(generated.generatedAt || "") + "</span>" +
-            (generated.sentAt ? "<span>أُرسل: " + esc(generated.sentAt) + " (" + esc(generated.sentChannel || "") + ")</span>" : "<span>حالة الإرسال: لم يُعلَّم كمُرسل بعد</span>")
+            (generated.sentAt ? "<span>أُرسل: " + esc(generated.sentAt) + " (" + esc(sentChannelLbl(generated.sentChannel)) + ")</span>" : "<span>حالة الإرسال: لم يُعلَّم كمُرسل بعد</span>")
           : "<span>معاينة حية من الخادم — ليست كشفاً مُصدَراً مسجلاً</span>";
         return sheetHead(serial, "كشف حساب مستحقات — " + detail.branch.name) +
           '<div class="meta"><span>الجهة: ' + esc(detail.branch.name) +
@@ -4764,6 +4831,7 @@ function editCollectionModal(moveId) {
           g.id === r.generated.id ? r.generated : g);
         RENDER.receivables();
       }
+      const sentChannelLbl = ch => ({ whatsapp: "واتساب", email: "بريد إلكتروني", manual: "يدوياً" })[ch] || ch || "";
       function recvStmtSectionHTML() {
         const branches = recvStmtBranches();
         if (!branches.length) {
@@ -4819,7 +4887,7 @@ function editCollectionModal(moveId) {
             (gen
               ? '<p class="page-sub">كشف مُصدَر مسجل رقم ' + esc(gen.id) + " — أصدره " +
                 esc(gen.generatedBy || "—") + " في " + esc(gen.generatedAt || "") +
-                (gen.sentAt ? " · عُلّم كمُرسل في " + esc(gen.sentAt) + " عبر " + esc(gen.sentChannel || "") + " بواسطة " + esc(gen.sentBy || "—") : " · لم يُعلَّم كمُرسل بعد") +
+                (gen.sentAt ? " · عُلّم كمُرسل في " + esc(gen.sentAt) + " عبر " + esc(sentChannelLbl(gen.sentChannel)) + " بواسطة " + esc(gen.sentBy || "—") : " · لم يُعلَّم كمُرسل بعد") +
                 ".</p>"
               : '<p class="page-sub">معاينة — ليست كشفاً مُصدَراً</p>') +
             '<div class="card"><div class="card-h"><h3>تقادم غير المسدد حتى ' + esc(d.aging.asOf) + '</h3></div><div style="padding:4px 18px 16px">' +
@@ -4840,8 +4908,8 @@ function editCollectionModal(moveId) {
           "<tr><td class='num'>" + esc(g.id) + "</td><td class='num'>" + esc(g.month) +
           "</td><td class='num'>" + fmt(g.closingBalance) + " ج.م</td><td>" +
           esc(g.generatedBy || "—") + "<div style='font-size:11px;color:var(--muted)'>" + esc(g.generatedAt || "") + "</div></td><td>" +
-          (g.sentAt ? '<span class="pill green">مُرسل ' + esc(g.sentChannel || "") + "</span><div style='font-size:11px;color:var(--muted)'>" + esc(g.sentAt) + "</div>" : '<span class="pill amber">غير مُرسل</span>') +
-          '</td><td><button class="mini-btn" data-act="recv-stmt-reprint" data-id="' + g.id + '">فتح / إعادة طباعة</button></td></tr>').join("");
+          (g.sentAt ? '<span class="pill green">مُرسل ' + esc(sentChannelLbl(g.sentChannel)) + "</span><div style='font-size:11px;color:var(--muted)'>" + esc(g.sentAt) + "</div>" : '<span class="pill amber">غير مُرسل</span>') +
+          '</td><td><button class="mini-btn" data-act="recv-stmt-reprint" data-id="' + g.id + '">فتح / تنزيل نسخة للطباعة</button></td></tr>').join("");
         body += '<div class="sec-head"><h2>الكشوف المُصدَرة المسجلة لهذا الفرع</h2><span class="rule"></span></div>' +
           '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>رقم الكشف</th><th>الشهر</th><th>الرصيد الختامي</th><th>أصدره</th><th>الإرسال</th><th></th></tr></thead><tbody>' +
           (genRows || '<tr><td colspan="6">لا توجد كشوف مُصدَرة مسجلة لهذا الفرع بعد — أصدِر أول كشف من الزر بالأعلى</td></tr>') +
@@ -4853,8 +4921,8 @@ function editCollectionModal(moveId) {
           '<div class="field"><label>الشهر</label><input type="month" class="inline-inp" id="recvStmtMonth" value="' + ui.recvStmt.month + '" /></div>' +
           (RECVST.loading ? '<span class="pill blue">جارٍ الحساب…</span>' : "") +
           '<button class="btn btn-ghost" data-act="recv-stmt-refresh">تحديث المعاينة</button>' +
-          (hasPerm("receivables.manage") ? '<button class="btn btn-gold" data-act="recv-stmt-generate">إصدار وتسجيل الكشف</button>' : "") +
-          (d ? '<button class="btn btn-blue" data-act="recv-stmt-print">طباعة / حفظ PDF</button>' : "") +
+          (hasPerm("receivables.manage") ? '<button class="btn btn-gold" data-act="recv-stmt-generate"' + (!d || RECVST.loading || !d.hasData ? ' disabled title="لا توجد بيانات لإصدار كشف — أو المعاينة لسه بتحمل"' : "") + '>إصدار وتسجيل الكشف</button>' : "") +
+          (d ? '<button class="btn btn-blue" data-act="recv-stmt-print">تنزيل نسخة للطباعة</button>' : "") +
           "</div>" + body +
           (d ? '<div class="card" style="margin-top:16px"><div class="card-h"><h3>مشاركة الكشف وتعليمه كمُرسل</h3></div>' +
             '<div style="padding:4px 18px 16px">' +
@@ -4874,14 +4942,15 @@ function editCollectionModal(moveId) {
         const myRecvs = S.receivables.filter(r => !bs || bs.has(recvBranchId(r)) || bs.has(r.branchId));
         const parties = {};
         myRecvs.forEach(r => {
-          parties[r.party] = parties[r.party] || { party: r.party, type: r.partyType, total: 0, paid: 0, oldest: r.date, count: 0 };
-          const p = parties[r.party];
+          const key = (recvBranchId(r) || r.branchId || "") + "|" + (r.partyType || "") + "|" + r.party;
+          parties[key] = parties[key] || { party: r.party, type: r.partyType, total: 0, paid: 0, oldest: null, count: 0 };
+          const p = parties[key];
           p.total += r.amount; p.paid += r.paid; p.count++;
-          if (r.date < p.oldest && recvRemaining(r) > 0) p.oldest = r.date;
+          if (recvRemaining(r) > 0 && (p.oldest === null || r.date < p.oldest)) p.oldest = r.date;
         });
-        const partyCards = Object.values(parties).sort((a, b) => recvRemaining(b) - recvRemaining(a)).map(p => {
+        const partyCards = Object.values(parties).sort((a, b) => (b.total - b.paid) - (a.total - a.paid)).map(p => {
           const rem = p.total - p.paid;
-          const age = Math.floor((new Date(TODAY) - new Date(p.oldest)) / 86400000);
+          const age = p.oldest ? Math.floor((new Date(TODAY) - new Date(p.oldest)) / 86400000) : 0;
           return '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3>' + esc(p.party) + '</h3><div class="sup">' + (p.type === "casino" ? "فرع كازينو" : p.type === "room" ? "حساب فندق — إضافة على الغرفة (التحصيل عن طريق ريسبشن الفندق)" : "حساب فندق — إضافة على الغرفة") + " · " + p.count + ' قيد</div></div>' +
             (rem > 0 && age > 30 ? '<span class="pill red">متأخر ' + age + ' يوماً</span>' : rem > 0 ? '<span class="pill amber">مستحق</span>' : '<span class="pill green">مسدّد بالكامل</span>') + "</div>" +
             '<div class="branch-stats"><div class="bs"><div class="v num">' + fmt(p.total) + '</div><div class="t">إجمالي المستحقات · ج.م</div></div>' +
@@ -4898,7 +4967,7 @@ function editCollectionModal(moveId) {
           const r = S.receivables.find(x => x.id === p.receivableId);
           return "<tr><td class='num'>" + p.date + "</td><td>" + esc(r ? r.party : "—") + "</td><td class='num'><b>" + fmt(p.amount) + " ج.م</b></td><td>" + esc(p.by) + "</td><td>" + esc(p.note || "") + "</td></tr>";
         }).join("");
-        const totalRem = myRecvs.reduce((a, r) => a + recvRemaining(r), 0);
+        const totalRem = myRecvs.filter(r => recvRemaining(r) > 0).reduce((a, r) => a + recvRemaining(r), 0);
         $("#contentRoot").innerHTML =
           '<h1 class="page-title">المستحقات</h1><p class="page-sub">إجمالي المتبقي الآن: <b style="color:var(--red)">' + fmt(totalRem) + ' ج.م</b></p>' +
           (Object.keys(parties).length ? '<div class="grid-3">' + partyCards + "</div>" : '<div class="card">' + emptyHTML(S.role === "supervisor" && !recvStmtBranches().length ? "حسابك غير مرتبط بأي فرع بعد" : "لا توجد مستحقات بعد") + "</div>") +
@@ -4962,9 +5031,9 @@ function editCollectionModal(moveId) {
             "<td>" + (d.ratingCount
               ? "<span style='color:var(--gold)'>" + esc(ratingStarsText(Math.round(d.ratingAvg))) + "</span> " + esc(ratingAvgText(d.ratingAvg, d.ratingCount))
               : '<span style="color:var(--muted);font-weight:700">لا توجد تقييمات بعد</span>') + "</td>" +
-            "<td class='num'>" + fmt(b.due) + (fUSD || fEUR ? "<div style='font-size:11px;color:var(--muted)'>" + [fUSD ? "+ " + fmt(fUSD) + " $" : "", fEUR ? "+ " + fmt(fEUR) + " €" : ""].filter(Boolean).join(" · ") + "</div>" : "") + "</td>" +
+            "<td class='num'>" + fmt(b.due) + (fUSD || fEUR ? "<div style='font-size:11px;color:var(--muted)'>" + [fUSD ? "+ " + fmt(fUSD) + " دولار" : "", fEUR ? "+ " + fmt(fEUR) + " يورو" : ""].filter(Boolean).join(" · ") + "</div>" : "") + "</td>" +
             "<td class='num'>" + fmt(d.paid) + "</td><td class='num'>" + fmt(d.advances) + "</td><td class='num'>" + fmt(d.deductions) + "</td>" +
-            "<td class='num'><b style='color:" + (b.remaining > 0 ? "var(--green)" : "var(--muted)") + "'>" + fmt(b.remaining) + " ج.م</b></td>" +
+            "<td class='num'><b style='color:" + (b.remaining > 0 ? "var(--green)" : b.remaining < 0 ? "var(--red)" : "var(--muted)") + "'>" + fmt(b.remaining) + " ج.م" + (b.remaining < 0 ? " (مديونية على السائق)" : "") + "</b></td>" +
             "<td><div class='row-actions'><button class='mini-btn' data-act='driver-txn' data-id='" + d.id + "'>تسوية / دفعة</button><button class='mini-btn' data-act='driver-history' data-id='" + d.id + "'>تاريخ الشغل</button>" +
             (hasPerm("drivers.view") ? "<button class='mini-btn' data-act='driver-qr' data-id='" + d.id + "'>رمز QR</button>" : "") + "</div></td></tr>";
         }).join("");
@@ -4975,7 +5044,7 @@ function editCollectionModal(moveId) {
         $("#contentRoot").innerHTML =
           '<h1 class="page-title">السواقين والتسويات</h1>' +
           '<div class="toolbar">' + (hasPerm("drivers.manage") ? '<button class="btn btn-gold" data-act="add-driver">+ إضافة سائق</button>' : "") +
-          (hasPerm("drivers.view") ? '<button class="btn btn-ghost" data-act="print-driver-qr-labels">طباعة ملصقات QR للسواقين</button>' : "") + "</div>" +
+          (hasPerm("drivers.view") ? '<button class="btn btn-ghost" data-act="print-driver-qr-labels">تنزيل نسخة للطباعة (ملصقات QR للسواقين)</button>' : "") + "</div>" +
           '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr><th>السائق</th><th>الفرع</th><th>رحلات مكتملة</th><th>تقييم العملاء</th><th>عمولات مستحقة · ج.م</th><th>مدفوعة</th><th>سلف</th><th>خصومات</th><th>الباقي المستحق له</th><th>إجراءات</th></tr></thead><tbody>' + (rows || '<tr><td colspan="10">' + (S.role === "supervisor" && !myBranches().length ? "حسابك غير مرتبط بأي فرع بعد — لا يوجد سواقون لعرضهم حتى يربط المدير حسابك بفرع" : (hasPerm("drivers.manage") ? "لا يوجد سواقون بعد — أضف أول سائق من الزر بالأعلى" : "لا يوجد سواقون بعد — إضافة السواقين غير مفتوحة لحسابك — المدير يقدر يفتحها لك من صفحة «المستخدمون والصلاحيات»")) + "</td></tr>") + "</tbody></table></div></div>" +
           '<div class="sec-head"><h2>حركات التسويات</h2><span class="rule"></span></div>' +
           '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>السائق</th><th>النوع</th><th>المبلغ</th><th>ملاحظات</th><th>سجّلها</th></tr></thead><tbody>' + (txnRows || '<tr><td colspan="6">لا توجد حركات تسوية مسجلة بعد — أي دفعة أو سلفة تُسجَّل من زر «تسوية / دفعة»</td></tr>') + "</tbody></table></div></div>";
@@ -4986,7 +5055,7 @@ function editCollectionModal(moveId) {
         if (!d || d.missing) return;
         if (S.role === "supervisor" && !inMyScope(d.branchId)) { toast("تسويات هذا السائق من صلاحية مشرف فرعه أو المالك فقط", true); return; }
         const b = driverBalance(d);
-        openModal(modalHead("تسوية حساب — " + d.name, "الباقي المستحق: " + fmt(b.remaining) + " ج.م") +
+        openModal(modalHead("تسوية حساب — " + d.name, b.remaining < 0 ? "مديونية على السائق: " + fmt(Math.abs(b.remaining)) + " ج.م" : "الباقي المستحق: " + fmt(b.remaining) + " ج.م") +
           '<form id="dtForm"><div class="modal-b"><div class="form-grid">' +
           '<div class="field"><label>نوع الحركة</label><select id="dtType"><option value="paid">دفعة عمولة للسائق</option><option value="advance">سلفة (تُخصم من مستحقاته)</option><option value="deduction">خصم (بسبب مسجل)</option></select></div>' +
           '<div class="field"><label>المبلغ (ج.م)</label><input type="number" id="dtAmt" min="0" step="any" /><span class="err"></span></div>' +
@@ -5934,7 +6003,7 @@ function qrSvg(text, pixelSize, label) {
           '<div class="qr-label-name">' + esc(name) + "</div>" +
           '<div class="qr-label-sub">' + esc(sub) + "</div>" +
           '<div class="qr-url" dir="ltr">' + esc(url) + "</div></div>" +
-          '<div class="modal-f"><button class="btn btn-blue" id="qrPrintOne">طباعة الملصق</button>' +
+          '<div class="modal-f"><button class="btn btn-blue" id="qrPrintOne">تنزيل نسخة للطباعة (الملصق)</button>' +
           '<button class="btn btn-ghost" id="qrCopy">نسخ الرابط</button>' +
           '<button class="btn btn-ghost" onclick="closeModal()">إغلاق</button></div>');
         $("#qrPrintOne").onclick = () =>
@@ -6108,8 +6177,8 @@ function qrSvg(text, pixelSize, label) {
                 ? "لا توجد سيارات بعد — أضف أول سيارة من الزر بالأعلى"
                 : "لا توجد سيارات بعد — إضافة السيارات غير مفتوحة لحسابك — المدير يقدر يفتحها لك من صفحة «المستخدمون والصلاحيات»"));
           body = '<div class="toolbar">' + (hasPerm("cars.manage") ? '<button class="btn btn-gold" data-act="add-car">+ إضافة سيارة</button>' : "") +
-            (hasPerm("cars.view") ? '<button class="btn btn-ghost" data-act="print-car-qr-labels">طباعة ملصقات QR للعربيات</button>' : "") + (isMaint ? '<span style="font-size:12.5px;color:var(--muted);font-weight:700">البيانات المالية مخفية</span>' : '') + "</div>" +
-            '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr><th>السيارة</th><th>الفرع</th><th>الحالة</th><th>العداد الحالي</th><th>تغيير الزيت / الصيانة الدورية</th><th>انتهاء الترخيص</th><th>انتهاء التأمين</th>' + (isMaint ? "" : "<th>إيراد · ج.م</th><th>تكاليف · ج.م</th><th>الربحية</th>") + '<th>إجراءات</th></tr></thead><tbody>' + (rows || '<tr><td colspan="' + (isMaint ? 8 : 11) + '">' + emptyCars + "</td></tr>") + "</tbody></table></div></div>";
+            (hasPerm("cars.view") ? '<button class="btn btn-ghost" data-act="print-car-qr-labels">تنزيل نسخة للطباعة (ملصقات QR للعربيات)</button>' : "") + (isMaint ? '<span style="font-size:12.5px;color:var(--muted);font-weight:700">البيانات المالية مخفية</span>' : '') + "</div>" +
+            '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr><th>السيارة</th><th>الفرع</th><th>الحالة</th><th>العداد الحالي</th><th>تغيير الزيت / الصيانة الدورية</th><th>انتهاء الترخيص</th><th>انتهاء التأمين</th>' + (isMaint ? "" : "<th>إيراد منذ البداية · ج.م</th><th>تكاليف منذ البداية · ج.م</th><th>الربحية منذ البداية</th>") + '<th>إجراءات</th></tr></thead><tbody>' + (rows || '<tr><td colspan="' + (isMaint ? 8 : 11) + '">' + emptyCars + "</td></tr>") + "</tbody></table></div></div>";
         } else if (tab === "schedules") {
           if (!canViewMaint) {
             body = '<div class="card">' + emptyHTML("عرض الصيانة غير مفتوح لحسابك") + "</div>";
@@ -6209,7 +6278,7 @@ function qrSvg(text, pixelSize, label) {
           '<div class="field"><label>بند جدول صيانة (اختياري — يعيد ضبطه)</label><select id="mtSchedule"></select></div>' +
           '<div class="field"><label>نوع الصيانة</label><select id="mtType"><option>صيانة دورية</option><option>تغيير زيت</option><option>تغيير بطارية</option><option>إطارات</option><option>إصلاح تكييف</option><option>فرامل</option><option>إصلاح عطل</option><option>أخرى</option></select></div>' +
           '<div class="field"><label>التكلفة (ج.م)</label><input type="number" id="mtCost" min="0" step="any" /><span class="err"></span></div>' +
-          '<div class="field"><label>الكيلومتر عند الصيانة</label><input type="number" id="mtKm" min="0" /></div>' +
+          '<div class="field"><label>الكيلومتر عند الصيانة</label><input type="number" id="mtKm" min="0" step="any" /></div>' +
           '<div class="field"><label>التاريخ</label><input type="date" id="mtDate" value="' + TODAY + '" max="' + TODAY + '" /></div>' +
           '<div class="field"><label>ملاحظات</label><input id="mtNotes" /></div>' +
           "</div></div>" +
@@ -6227,8 +6296,8 @@ function qrSvg(text, pixelSize, label) {
         carSel.onchange = setKm; setKm();
         $("#mtForm").onsubmit = async e => {
           e.preventDefault();
-          const car = carById(carSel.value), cost = Number($("#mtCost").value), km = Number($("#mtKm").value) || car.odometer;
-          if (!(cost >= 0)) return fieldErr($("#mtCost"), "أدخل تكلفة صحيحة");
+          const car = carById(carSel.value), cost = Number(normDigits($("#mtCost").value)), km = Number(normDigits($("#mtKm").value)) || car.odometer;
+          if (String($("#mtCost").value).trim() === "" || !(cost >= 0)) return fieldErr($("#mtCost"), "تكلفة الصيانة مطلوبة صراحة — اكتبها (الصفر يُكتب 0 لو بلا تكلفة)");
           const schedId = $("#mtSchedule").value || null;
           const sched = schedId
             ? (S.maintenanceSchedules || []).find(x => x.id === schedId)
@@ -6363,8 +6432,11 @@ function qrSvg(text, pixelSize, label) {
       /* ============ 9) الفروع ============ */
       RENDER.branches = function () {
         const cards = myBranches().map(b => {
-          const sh = todayShifts().find(s => s.branchId === b.id);
-          const rev = sh ? shiftRevenueEGP(sh) : 0, exp = sh ? shiftExpenses(sh) : 0;
+          const bShifts = todayShifts().filter(s => s.branchId === b.id);
+          const sh = bShifts.find(s => s.status === "open") || bShifts[bShifts.length - 1];
+          const rev = bShifts.reduce((a, s) => a + shiftRevenueEGP(s), 0);
+          const exp = bShifts.reduce((a, s) => a + shiftExpenses(s), 0);
+          const bComm = bShifts.reduce((a, s) => a + closedMoves(movesOfShift(s.id)).filter(m => (m.currency || "EGP") === "EGP").reduce((x, m) => x + moveCommission(m), 0), 0);
           const carsN = S.cars.filter(c => c.branchId === b.id).length;
           const drvN = S.drivers.filter(d => d.branchId === b.id).length;
           const pct = b.target ? Math.min(100, Math.round(rev / b.target * 100)) : 0;
@@ -6373,7 +6445,7 @@ function qrSvg(text, pixelSize, label) {
             (sh ? '<span class="pill ' + (sh.status === "open" ? "green" : "blue") + '"><span class="dotp"></span>وردية ' + sh.type + " " + (sh.status === "open" ? "مفتوحة" : "مقفلة") + "</span>" : '<span class="pill amber">لا وردية اليوم</span>') + "</div>" +
             '<div class="kv"><span>موقع الحضور</span><b>' + (b.latitude != null ? "محدد · نطاق " + (b.geofenceRadiusM || 200) + " متر" : "غير محدد — حدده من صفحة الحضور والانصراف") + '</b></div>' +
             '<div class="kv"><span>قاعدة الدفع</span><b style="color:' + (isRoomOnly(b) ? "var(--amber)" : "var(--green)") + '">' + (isRoomOnly(b) ? "إضافة على الغرفة فقط" : "كل طرق الدفع") + '</b></div>' +
-            '<div class="branch-stats"><div class="bs"><div class="v num">' + fmt(rev) + '</div><div class="t">إيراد اليوم · ج.م</div></div><div class="bs"><div class="v num">' + fmt(exp) + '</div><div class="t">مصروفات · ج.م</div></div><div class="bs"><div class="v num">' + fmt(rev - exp) + '</div><div class="t">الصافي</div></div></div>' +
+            '<div class="branch-stats"><div class="bs"><div class="v num">' + fmt(rev) + '</div><div class="t">إيراد اليوم · ج.م</div></div><div class="bs"><div class="v num">' + fmt(exp) + '</div><div class="t">مصروفات · ج.م</div></div><div class="bs"><div class="v num">' + fmt(rev - exp - bComm) + '</div><div class="t">الصافي بعد العمولات والمصروفات · ج.م</div></div></div>' +
             '<div><div class="target-row"><span>هدف اليوم: <b class="num">' + fmt(b.target) + ' ج.م</b></span><span><b>' + pct + '%</b></span></div><div class="tbar" style="margin-top:7px"><i style="width:' + pct + '%"></i></div></div>' +
             (isOwner() ? '<div class="row-actions"><button class="mini-btn" data-act="edit-branch" data-id="' + b.id + '">تعديل الفرع وقاعدة الدفع</button></div>' : "") + "</article>";
         }).join("");
@@ -6381,7 +6453,7 @@ function qrSvg(text, pixelSize, label) {
           const bs = myBranchSet();
           const orders = closedMoves(todayMoves()).filter(m => paymentsOf(m).some(p => p.method === "casino" && p.casino_code === code) && (!bs || bs.has(shiftById(m.shiftId).branchId)));
           const revC = orders.reduce((a, m) => a + paymentsOf(m).filter(p => p.method === "casino" && p.casino_code === code).reduce((x, p) => x + p.amount, 0), 0);
-          const due = S.receivables.filter(r => r.party === "كازينو " + code && (!bs || bs.has(recvBranchId(r)) || bs.has(r.branchId))).reduce((a, r) => a + recvRemaining(r), 0);
+          const due = S.receivables.filter(r => r.party === "كازينو " + code && (!bs || bs.has(recvBranchId(r)) || bs.has(r.branchId))).filter(r => recvRemaining(r) > 0).reduce((a, r) => a + recvRemaining(r), 0);
           return '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3 style="font-family:Changa,sans-serif;letter-spacing:1px">' + code + '</h3><div class="sup">ائتمان كازينو — تحديد الفرع إجباري</div></div><span class="pill blue">ائتمان كازينو</span></div>' +
             '<div class="branch-stats"><div class="bs"><div class="v num">' + orders.length + '</div><div class="t">أوردر اليوم</div></div><div class="bs"><div class="v num">' + fmt(revC) + '</div><div class="t">قيمة أوردرات اليوم</div></div><div class="bs"><div class="v num">' + fmt(due) + '</div><div class="t">مستحقات متبقية · ج.م</div></div></div></article>';
         }).join("");
@@ -6444,15 +6516,15 @@ function qrSvg(text, pixelSize, label) {
       }
       function profitForeignHTML(row) {
         const parts = [];
-        if (row.revenueUSD > 0) parts.push("إيراد +" + fmt(row.revenueUSD) + " $");
-        if (row.revenueEUR > 0) parts.push("إيراد +" + fmt(row.revenueEUR) + " €");
-        if (row.commissionUSD > 0) parts.push("عمولة " + fmt(row.commissionUSD) + " $");
-        if (row.commissionEUR > 0) parts.push("عمولة " + fmt(row.commissionEUR) + " €");
+        if (row.revenueUSD > 0) parts.push("إيراد +" + fmt(row.revenueUSD) + " دولار");
+        if (row.revenueEUR > 0) parts.push("إيراد +" + fmt(row.revenueEUR) + " يورو");
+        if (row.commissionUSD > 0) parts.push("عمولة " + fmt(row.commissionUSD) + " دولار");
+        if (row.commissionEUR > 0) parts.push("عمولة " + fmt(row.commissionEUR) + " يورو");
         if (!parts.length) return "";
         return "<div style='font-size:11px;color:var(--muted);font-weight:700'>" +
           parts.join(" · ") + " (منفصلة عن صافي الجنيه)</div>";
       }
-      function profitTableHTML(rows, kind) {
+      function profitTableHTML(rows, kind, totals) {
         const emptyMsg = kind === "cars"
           ? "لا توجد سيارات لها حركات مقفلة أو تكاليف مسجلة في هذه الفترة"
           : kind === "branches"
@@ -6492,13 +6564,15 @@ function qrSvg(text, pixelSize, label) {
           "<th>الترتيب حسب الصافي</th><th>رحلات مقفلة</th><th>كم</th><th>إيراد ج.م</th>" +
           "<th>عمولة ج.م</th><th>بنزين</th><th>كارتة</th><th>باركينج</th><th>أخرى</th>" +
           "<th>صيانة</th><th>صافي ج.م</th><th>إيراد/كم</th><th>هامش الصافي</th>" +
-          "</tr></thead><tbody>" + body + "</tbody></table></div></div>";
+          "</tr></thead><tbody>" + body + "</tbody>" +
+          (totals ? '<tfoot><tr><td>الإجمالي</td><td class="num">' + fmt(totals.trips) + '</td><td class="num">' + fmt(totals.km) + '</td><td class="num">' + fmt(totals.revenueEGP) + '</td><td class="num">' + fmt(totals.commissionEGP) + '</td><td class="num">' + fmt(totals.fuel) + '</td><td class="num">' + fmt(totals.tolls) + '</td><td class="num">' + fmt(totals.parking) + '</td><td class="num">' + fmt(totals.other) + '</td><td class="num">' + (kind === "drivers" ? "— (قبل الصيانة)" : fmt(totals.maintenance)) + '</td><td class="num">' + fmt(totals.netEGP) + ' ج.م</td><td class="num">' + (totals.revenuePerKm == null ? "—" : fmt(totals.revenuePerKm)) + '</td><td class="num">' + (totals.marginPct == null ? "—" : fmt(totals.marginPct) + "%") + "</td></tr></tfoot>" : "") +
+          "</table></div></div>";
       }
       function profitExportRows() {
         const d = PROF.data;
         const head = ["القسم", "الترتيب", "الاسم", "الفرع", "رحلات مقفلة",
-          "رحلات بكم صالح", "كم", "إيراد ج.م", "إيراد $", "إيراد €",
-          "عمولة ج.م", "عمولة $", "عمولة €", "بنزين", "كارتة", "باركينج",
+          "رحلات بكم صالح", "كم", "إيراد ج.م", "إيراد دولار", "إيراد يورو",
+          "عمولة ج.م", "عمولة دولار", "عمولة يورو", "بنزين", "كارتة", "باركينج",
           "أخرى", "مصروفات تشغيل", "صيانة", "صافي ج.م", "إيراد/كم", "هامش الصافي %"];
         const line = (section, r) => [section, r.rank || "", r.name || "الإجمالي",
           r.branchName || "", r.trips, r.tripsWithKm, r.km, r.revenueEGP,
@@ -6574,7 +6648,7 @@ function qrSvg(text, pixelSize, label) {
               ? '<div class="warn-box" style="margin:14px 0">لا توجد رحلات مقفلة في هذه الفترة</div>'
               : "") +
             (t.trips > 0 && t.tripsWithKm < t.trips
-              ? '<div class="warn-box" style="margin:14px 0">الالكيلومترات لـ' + t.tripsWithKm +
+              ? '<div class="warn-box" style="margin:14px 0">الكيلومترات المسجلة لـ' + t.tripsWithKm +
                 " من " + t.trips + " رحلة مقفلة</div>"
               : "") +
             '<div class="chips" style="margin:16px 0 14px">' +
@@ -6583,9 +6657,9 @@ function qrSvg(text, pixelSize, label) {
               '" data-profit-tab="' + x[0] + '">' + x[1] + "</button>").join("") +
             "</div>" +
             (f.tab === "drivers"
-              ? ''
+              ? '<div class="warn-box" style="margin-bottom:14px">صافي السائقين قبل خصم الصيانة — الصيانة لا تُوزَّع على السائقين (تظهر في السيارات والفروع).</div>'
               : "") +
-            profitTableHTML(d[f.tab] || [], f.tab) +
+            profitTableHTML(d[f.tab] || [], f.tab, d.totals) +
             "";
         }
         $("#contentRoot").innerHTML =
@@ -6702,11 +6776,12 @@ function qrSvg(text, pixelSize, label) {
           : "";
         const rows = list.map(m => "<tr><td class='num'>" + m.date + "</td><td>" + esc(branchById(shiftById(m.shiftId).branchId).name) + "</td>" +
           "<td><span class='plate'>" + esc(carById(m.carId).plate) + "</span></td><td>" + esc(driverById(m.driverId).name) + "</td>" +
-          "<td>" + esc(m.from) + " ← " + esc(m.to) + "</td><td class='num'>" + (m.kmIn != null ? (m.kmIn - m.kmOut) + " كم" : "—") + "</td>" +
+          "<td>" + esc(m.from) + " ← " + esc(m.to) + "</td><td class='num'>" + (m.kmIn != null && m.kmOut != null ? fmt(m.kmIn - m.kmOut) + " كم" : "—") + "</td>" +
           "<td class='num'>" + (tripTypeOf(m) === "tourism" ? money(Number(m.dailyValue) || 0) : tripTypeOf(m) === "free" ? "فري" : (m.price != null ? money(m.price, m.currency) : "—")) + "</td><td>" + esc(payLinesText(m) || "—") + moveBadgesHTML(m) + "</td>" +
           "<td>" + (m.status === "closed" ? '<span class="pill green">مكتملة</span>' : m.status === "open" ? '<span class="pill amber">جارية</span>' : '<span class="pill gray">ملغاة</span>') + "</td></tr>").join("");
         $("#contentRoot").innerHTML =
           '<h1 class="page-title">التقارير</h1>' +
+          (f.from > f.to ? '<div class="warn-box" style="margin-bottom:14px">تاريخ البداية (' + esc(f.from) + ') بعد تاريخ النهاية (' + esc(f.to) + ') — عدّل الفترة عشان تظهر النتائج.</div>' : "") +
           '<div class="toolbar">' +
             '<div class="field"><label>من تاريخ</label><input type="date" class="inline-inp" id="rpFrom" value="' + f.from + '" /></div>' +
             '<div class="field"><label>إلى تاريخ</label><input type="date" class="inline-inp" id="rpTo" value="' + f.to + '" /></div>' +
@@ -6714,19 +6789,19 @@ function qrSvg(text, pixelSize, label) {
             '<div class="field"><label>السيارة</label><select class="inline-sel" id="rpCar"><option value="all">كل السيارات</option>' + S.cars.map(c => '<option value="' + c.id + '"' + (f.carId === c.id ? " selected" : "") + ">" + esc(c.plate) + "</option>").join("") + "</select></div>" +
             '<div class="field"><label>السائق</label><select class="inline-sel" id="rpDriver"><option value="all">كل السائقين</option>' + S.drivers.filter(d => inMyScope(d.branchId)).map(d => '<option value="' + d.id + '"' + (f.driverId === d.id ? " selected" : "") + ">" + esc(d.name) + "</option>").join("") + "</select></div>" +
             (isOwner() ? '<div class="field"><label>التحصيل</label><button class="chip' + (f.editedOnly ? " on" : "") + '" id="rpEdited" type="button">تحصيلات معدّلة</button></div>' : "") +
-            '<span class="sp"></span>' + (hasPerm("reports.view") && S.role !== "maintenance" ? '<button class="btn btn-ghost" data-goto="profitability">الربحية</button><button class="btn btn-ghost" data-goto="demand">توقع الطلب</button><button class="btn btn-ghost" data-goto="morning">تقرير الصباح</button>' : "") + '<button class="btn btn-blue" data-act="export-report">تصدير النتائج CSV</button>' +
+            '<span class="sp"></span>' + (hasPerm("reports.view") && S.role !== "maintenance" ? '<button class="btn btn-ghost" data-goto="profitability">الربحية</button><button class="btn btn-ghost" data-goto="demand">توقع الطلب</button><button class="btn btn-ghost" data-goto="morning">تقرير الصباح</button>' : "") + (hasPerm("reports.view") ? '<button class="btn btn-blue" data-act="export-report">تصدير النتائج CSV</button>' : "") +
           "</div>" +
           '<div class="kpis" style="margin-top:0;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">' +
             '<div class="kpi"><div><div class="t">حركات مطابقة</div><div class="v num">' + list.length + "</div></div></div>" +
             '<div class="kpi"><div><div class="t">مكتملة</div><div class="v num">' + closed.length + "</div></div></div>" +
-            '<div class="kpi"><div><div class="t">إجمالي السعر</div><div class="v num">' + fmt(tot) + " <small>ج.م</small></div></div></div>" +
-            '<div class="kpi"><div><div class="t">إجمالي الكيلومترات</div><div class="v num">' + fmt(closed.reduce((a, m) => a + (m.kmIn - m.kmOut), 0)) + " <small>كم</small></div></div></div>" +
+            '<div class="kpi"><div><div class="t">إجمالي السعر (مقفلة بالجنيه فقط)</div><div class="v num">' + fmt(tot) + " <small>جنيه</small></div></div></div>" +
+            '<div class="kpi"><div><div class="t">إجمالي الكيلومترات</div><div class="v num">' + fmt(closed.reduce((a, m) => a + (m.kmIn != null && m.kmOut != null && isFinite(m.kmIn - m.kmOut) ? Math.max(0, m.kmIn - m.kmOut) : 0), 0)) + " <small>كم</small></div></div></div>" +
           "</div>" +
           freeSection + editedSection +
           '<div class="card" style="margin-top:16px"><div class="tbl-wrap"><table class="wide"><thead><tr><th>التاريخ</th><th>الفرع</th><th>السيارة</th><th>السائق</th><th>بيان الرحلة</th><th>كم الرحلة</th><th>السعر</th><th>الدفع</th><th>الحالة</th></tr></thead><tbody>' + (rows || "") + "</tbody></table></div>" +
           (list.length ? "" : emptyHTML("لا توجد حركات مطابقة لهذه الفلاتر")) + "</div>";
-        $("#rpFrom").onchange = e => { ui.report.from = e.target.value; refresh(); };
-        $("#rpTo").onchange = e => { ui.report.to = e.target.value; refresh(); };
+        $("#rpFrom").onchange = e => { if (!e.target.value) { e.target.value = ui.report.from; toast("تاريخ البداية مطلوب — لم يُمسح", true); return; } ui.report.from = e.target.value; refresh(); };
+        $("#rpTo").onchange = e => { if (!e.target.value) { e.target.value = ui.report.to; toast("تاريخ النهاية مطلوب — لم يُمسح", true); return; } ui.report.to = e.target.value; refresh(); };
         $("#rpBranch").onchange = e => { ui.report.branchId = e.target.value; refresh(); };
         $("#rpCar").onchange = e => { ui.report.carId = e.target.value; refresh(); };
         $("#rpDriver").onchange = e => { ui.report.driverId = e.target.value; refresh(); };
@@ -6823,6 +6898,7 @@ function qrSvg(text, pixelSize, label) {
         }).join("");
         return '<div class="card"><div class="card-h"><h3>الخريطة الحرارية (' +
           esc(unit.name) + ')</h3></div>' +
+          '<div style="padding:0 18px 8px;font-size:12.5px;font-weight:700;color:var(--muted)">دليل الألوان: كلما زادت حدة البرتقالي زاد عدد الرحلات في الخانة (الأعلى ' + fmt(maxCell) + ' رحلة) — النقطة (·) تعني صفر رحلات.</div>' +
           '<div class="tbl-wrap" dir="ltr"><table class="wide" style="min-width:980px"><thead><tr>' +
           head + "</tr></thead><tbody>" + body + "</tbody></table></div>" +
 "</div>";
@@ -6978,10 +7054,11 @@ function qrSvg(text, pixelSize, label) {
             '<div class="kpi"><div><div class="t">سيارات موصى بها للذروة</div><div class="v num">' + carsText + "</div></div></div>" +
             "</div>" +
             '<div style="height:16px"></div>' +
-            demandHeatmapHTML(unit) +
-            demandPeakHTML(unit) +
-            demandNext7HTML(d) +
-            demandRecommendationHTML(d) +
+            (unit.sufficient
+              ? demandHeatmapHTML(unit) + demandPeakHTML(unit) + demandNext7HTML(d) + demandRecommendationHTML(d)
+              : '<div class="card" style="margin-top:16px"><div class="card-h"><h3>التاريخ المسجل حتى الآن</h3></div>' +
+                '<div style="padding:4px 18px 16px;font-weight:700;line-height:1.9">' +
+                fmt(unit.trips) + ' حركة مقفلة على ' + fmt(unit.historyDays) + ' يوم تاريخ (' + fmt(unit.activeDays) + ' يوم فيه رحلات) — الخريطة الحرارية وذروة وتوقع الأيام السبعة والتوصية تظهر بعد اكتمال الحد الأدنى بدل جداول فارغة متكررة.</div></div>') +
             "";
         }
         const weeksChips = [["4", "آخر 4 أسابيع"], ["8", "آخر 8 أسابيع"], ["12", "آخر 12 أسبوعاً"]]
@@ -7063,12 +7140,12 @@ function qrSvg(text, pixelSize, label) {
           "<td class='num'>" + fmt(rev.byPay[k].amount) +
           "<div style='font-size:11px;color:var(--muted);font-weight:700'>" +
           fmt(rev.byPay[k].count) + " رحلة</div></td>").join("");
-        const rows = rev.byBranch.map(b => {
+        const rows = rev.byBranch.filter(b => !(b.type === "casino" && !b.tripsClosed && !b.revenueEGP)).map(b => {
           const cells = ["cash", "visa", "casino", "room"].map(k =>
             "<td class='num'>" + fmt(b.byPay[k].amount) + "</td>").join("");
           let foreign = "";
-          if (b.revenueUSD) foreign += " +" + fmt(b.revenueUSD) + " $";
-          if (b.revenueEUR) foreign += " +" + fmt(b.revenueEUR) + " €";
+          if (b.revenueUSD) foreign += " +" + fmt(b.revenueUSD) + " دولار";
+          if (b.revenueEUR) foreign += " +" + fmt(b.revenueEUR) + " يورو";
           return "<tr><td><b>" + esc(b.name) + "</b></td>" +
             "<td class='num'>" + fmt(b.tripsClosed) + "</td>" +
             "<td class='num'><b>" + fmt(b.revenueEGP) + "</b>" + esc(foreign) + "</td>" +
@@ -7426,12 +7503,11 @@ function qrSvg(text, pixelSize, label) {
           '<a class="btn btn-green" target="_blank" rel="noopener" href="https://wa.me/?text=' +
           encodeURIComponent(shareText) + '">مشاركة واتساب</a>' +
           '<button class="btn btn-ghost" data-act="morning-copy">نسخ نص الملخص</button>' +
-          '<button class="btn btn-blue" data-act="morning-print">طباعة التقرير</button>' +
           "</div></div></div>";
       }
       function morningPrintHTML(d) {
         const rev = d.revenue;
-        const branchRows = rev.byBranch.map(b =>
+        const branchRows = rev.byBranch.filter(b => !(b.type === "casino" && !b.tripsClosed && !b.revenueEGP)).map(b =>
           "<tr><td>" + esc(b.name) + "</td><td>" + fmt(b.tripsClosed) +
           "</td><td>" + fmt(b.revenueEGP) + "</td><td>" +
           fmt(b.byPay.cash.amount) + "</td><td>" + fmt(b.byPay.visa.amount) +
@@ -7482,7 +7558,8 @@ function qrSvg(text, pixelSize, label) {
             fmt(d.carsOut.summary.out) + " (متأخرة عن الرجوع المتوقع " +
             fmt(d.carsOut.summary.overdue) + ")</td></tr>";
         }
-        return sheetHead("MORNING-" + d.reportDate, "تقرير الصباح") +
+        return sheetHead("صباح-" + d.reportDate, "تقرير الصباح") +
+          (d.reportDate !== TODAY ? '<div class="warn-box" style="margin:10px 0">تنبيه: العهدة والمستحقات والتنبيهات في هذا التقرير «حتى الآن» (لحظة الإنشاء) وليست كما كانت في يوم التقرير ' + esc(d.reportDate) + ' — الإيراد والحضور فقط ليوم التقرير.</div>' : "") +
           '<div class="meta"><span>يوم التقرير: ' + esc(d.reportDate) +
           "</span><span>أُنشئ: " + esc(d.generatedAt) +
           "</span><span>الإيراد من الحركات المقفلة فقط</span></div>" +
@@ -7530,6 +7607,7 @@ function qrSvg(text, pixelSize, label) {
           let carsKpi = "—";
           if (d.carsOut.available) carsKpi = fmt(d.carsOut.summary.out);
           body +=
+            (d.reportDate !== TODAY ? '<div class="warn-box" style="margin-bottom:14px">تنبيه: العهدة والمستحقات والتنبيهات المعروضة «حتى الآن» وليست كما كانت في يوم التقرير (' + esc(d.reportDate) + ') — الإيراد والحضور فقط ليوم التقرير.</div>' : "") +
             '<div class="kpis" style="margin-top:0;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">' +
             '<div class="kpi"><div><div class="t">إيراد يوم التقرير</div><div class="v num">' +
             fmt(d.revenue.revenueEGP) + " <small>ج.م</small></div></div></div>" +
@@ -7567,7 +7645,7 @@ function qrSvg(text, pixelSize, label) {
           (MORNING.loading ? '<span class="pill blue">جارٍ الإنشاء…</span>' : "") +
           '<button class="btn btn-ghost" data-act="morning-retry">تحديث</button>' +
           (d && !d.scopeEmpty
-            ? '<button class="btn btn-blue" data-act="morning-print">طباعة التقرير</button>'
+            ? '<button class="btn btn-blue" data-act="morning-print">تنزيل نسخة للطباعة (التقرير)</button>'
             : "") +
           "</div>" + body;
         $("#morningDate").onchange = e => {
@@ -7591,7 +7669,8 @@ function qrSvg(text, pixelSize, label) {
       RENDER.users = function () {
         const cards = ROLE_INFO.map(r => '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3>' + r.name + '</h3><div class="sup">' + r.desc + "</div></div>" +
           (S.role === r.id ? '<span class="pill green"><span class="dotp"></span>دورك الحالي</span>' : '<span class="pill gray">صلاحيات هذا الدور</span>') + "</div>" +
-          "</article>").join("");
+          '<ul style="margin:6px 0 2px;padding-inline-start:18px;line-height:1.9;font-size:13px;font-weight:600">' +
+          r.perms.map(p => "<li>" + esc(p) + "</li>").join("") + "</ul></article>").join("");
         const users = S.users;
         const devicesByUser = {};
         (S.userDevices || []).forEach(d => {
@@ -7615,7 +7694,7 @@ function qrSvg(text, pixelSize, label) {
           '<div class="grid-3">' + cards + "</div>" +
           '<div class="sec-head"><h2>حسابات المستخدمين</h2><span class="rule"></span></div>' +
           '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>المستخدم</th><th>اسم المستخدم</th><th>الدور</th><th>النطاق — الفروع المرتبطة</th><th>كلمة السر</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>' +
-          (users.length ? users.map(u => "<tr><td><b>" + esc(u.name) + "</b></td><td><span dir='ltr' style='font-weight:700'>" + esc(u.username || "—") + "</span></td><td>" + esc(u.roleLbl) + "</td><td>" + (u.role === "supervisor" && !(u.branchIds || []).length ? '<span class="pill red">غير مرتبط بفرع بعد — لا يستطيع فتح وردية</span>' : esc(scopeText(u))) + '</td><td><span class="pill amber">' + esc(u.passStatus) + '</span></td><td><span class="pill green">' + esc(u.status) + "</span></td>" +
+          (users.length ? users.map(u => "<tr><td><b>" + esc(u.name) + "</b></td><td><span dir='ltr' style='font-weight:700'>" + esc(u.username || "—") + "</span></td><td>" + esc(u.roleLbl) + "</td><td>" + (u.role === "supervisor" && !(u.branchIds || []).length ? '<span class="pill red">غير مرتبط بفرع بعد — لا يستطيع فتح وردية</span>' : esc(scopeText(u))) + '</td><td><span class="pill ' + (String(u.passStatus || "").includes("مؤقت") || String(u.passStatus || "").includes("تغيير") ? "amber" : "green") + '">' + esc(u.passStatus || "—") + '</span></td><td><span class="pill ' + (u.status === "نشط" ? "green" : "red") + '">' + esc(u.status) + "</span></td>" +
             "<td>" + (isOwner() ? '<button class="mini-btn" data-act="user-permissions" data-id="' + u.id + '">الصلاحيات</button> ' + (u.role === "supervisor" ? '<button class="mini-btn" data-act="assign-branch" data-id="' + u.id + '">ربط بفروع</button> ' : '') + '<button class="mini-btn" data-act="edit-user" data-id="' + u.id + '">تعديل الدور</button> <button class="mini-btn" data-act="reset-pass" data-id="' + u.id + '">كلمة سر جديدة</button> <button class="mini-btn" data-act="toggle-user" data-id="' + u.id + '">' + (u.status === "نشط" ? "إيقاف" : "تفعيل") + '</button>' : "—") + "</td></tr>").join("") : '<tr><td colspan="7">لا يوجد مستخدمون مضافون بعد — أضف أول مستخدم من الزر بالأعلى</td></tr>') +
           "</tbody></table></div></div>" + devicesSection;
         bindCommon();
@@ -7624,7 +7703,7 @@ function qrSvg(text, pixelSize, label) {
       /* ============ 12) سجل التعديلات والتنبيهات ============ */
       const ODO_STATUS = { open: ["مفتوح", "red"], acknowledged: ["تم الاطّلاع", "amber"], resolved: ["تم الحل", "green"] };
       function odometerAlertHTML(a) {
-        const st = ODO_STATUS[a.status] || [a.status, "gray"];
+        const st = ODO_STATUS[a.status] || ["حالة غير معروفة", "gray"];
         const canManage = hasPerm("alerts.manage");
         const acts = canManage && a.status !== "resolved"
           ? '<div class="row-actions" style="margin-top:8px">' +
@@ -7661,7 +7740,7 @@ function qrSvg(text, pixelSize, label) {
 
       const TRIP_FLAG_STATUS = { open: ["بانتظار المراجعة", "red"], reviewed: ["تمت المراجعة", "green"], dismissed: ["مستبعد", "gray"] };
       function tripFlagHTML(f) {
-        const st = TRIP_FLAG_STATUS[f.status] || [f.status, "gray"];
+        const st = TRIP_FLAG_STATUS[f.status] || ["حالة غير معروفة", "gray"];
         const canManage = hasPerm("trip_flags.manage");
         const acts = canManage && f.status === "open"
           ? '<div class="row-actions" style="margin-top:8px">' +
@@ -7711,7 +7790,7 @@ function qrSvg(text, pixelSize, label) {
       }
       const DEVICE_STATUS = { approved: ["معتمد", "green"], pending: ["بانتظار الاعتماد", "amber"], blocked: ["محظور", "red"] };
       function userDeviceHTML(d, showUser) {
-        const st = DEVICE_STATUS[d.status] || [d.statusLbl || d.status, "gray"];
+        const st = DEVICE_STATUS[d.status] || [d.statusLbl || "حالة غير معروفة", "gray"];
         const canManage = hasPerm("devices.manage");
         const acts = canManage
           ? '<div class="row-actions" style="margin-top:8px">' +
@@ -7735,8 +7814,8 @@ function qrSvg(text, pixelSize, label) {
           "أول ظهور " + esc(d.firstSeenAt ? d.firstSeenAt.slice(0, 16) : "—") +
           " · آخر ظهور " + esc(d.lastSeenAt ? d.lastSeenAt.slice(0, 16) : "—") +
           " · مرات الظهور " + fmt(d.seenCount || 0) +
-          (d.lastIp ? " · آخر IP " + esc(d.lastIp) : "") + follow +
-          (d.userAgent ? '<br /><span dir="ltr" style="font-size:11.5px;color:var(--muted)">' + esc(d.userAgent) + "</span>" : "") +
+          follow +
+          ((d.lastIp || d.userAgent) ? '<details style="margin-top:4px"><summary style="cursor:pointer;font-weight:800;font-size:12px">تفاصيل تقنية (IP / المتصفح)</summary><span dir="ltr" style="font-size:11.5px;color:var(--muted)">' + esc([d.lastIp, d.userAgent].filter(Boolean).join(" · ")) + "</span></details>" : "") +
           "</div>" + acts + "</div>" +
           '<span class="when">' + esc(d.lastSeenAt ? d.lastSeenAt.slice(0, 16) : "") + "</span></div>";
       }
@@ -7750,10 +7829,8 @@ function qrSvg(text, pixelSize, label) {
         const devicesPending = userDevices ? userDevices.filter(d => d.status === "pending").length : 0;
         const tripMinPrice = S.settings.tripFlagMinPrice || 0;
         const tripMaxSpeed = S.settings.tripFlagMaxSpeed == null ? 140 : S.settings.tripFlagMaxSpeed;
-        const myNames = myBranches().map(b => b.name);
-        const logRows = S.role === "supervisor"
-          ? S.audit.filter(a => a.user === userName() || myNames.some(n => a.action.includes(n)))
-          : S.audit;
+        /* الخادم يرسل سجلاً مُنطّقاً أصلاً — لا فلترة هشة باسم الفرع في النص */
+        const logRows = S.audit;
         const rows = logRows.map(a => "<tr><td class='num' style='white-space:normal'>" + esc(a.ts) + "</td><td><b>" + esc(a.user) + "</b></td><td><span class='pill gray'>" + esc(a.role) + "</span></td><td style='white-space:normal;line-height:1.6'>" + esc(a.action) + "</td></tr>").join("");
         $("#contentRoot").innerHTML =
           '<h1 class="page-title">سجل التعديلات والتنبيهات</h1>' +
@@ -7794,7 +7871,7 @@ function qrSvg(text, pixelSize, label) {
                 : emptyHTML("لا توجد تحصيلات معدّلة")) +
               "</div>"
             : "") +
-          '<div class="sec-head"><h2>سجل التعديلات</h2><span class="rule"></span></div>' +
+          '<div class="sec-head"><h2>سجل التعديلات</h2><span class="rule"></span><span class="pill gray">آخر 300 قيد</span></div>' +
           '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>الوقت</th><th>المستخدم</th><th>الدور</th><th>الإجراء</th></tr></thead><tbody>' + (rows || '<tr><td colspan="4">' + (S.role === "supervisor" ? "لا توجد إجراءات مسجلة لك أو لفروعك المرتبطة بعد" : "لا توجد إجراءات مسجلة بعد") + "</td></tr>") + "</tbody></table></div></div>";
         bindCommon();
       };
@@ -7811,9 +7888,9 @@ function qrSvg(text, pixelSize, label) {
           '<div class="field"><label>رقم اللوحة</label><input id="ncPlate" placeholder="مثال: ١٢٣٤ أ ب" /><span class="err"></span></div>' +
           '<div class="field"><label>الموديل</label><input id="ncModel" placeholder="مثال: مرسيدس E200" /><span class="err"></span></div>' +
           '<div class="field"><label>الفرع الأساسي — العربية متاحة لكل الفروع</label><select id="ncBranch">' + myBranches().map(b => '<option value="' + b.id + '">' + esc(b.name) + "</option>").join("") + "</select></div>" +
-          '<div class="field"><label>قراءة العداد الحالية (كم)</label><input type="number" id="ncOdo" min="0" /></div>' +
-          '<div class="field"><label>آخر صيانة دورية عند (كم)</label><input type="number" id="ncService" min="0" /></div>' +
-          '<div class="field"><label>صيانة دورية كل (كم)</label><input type="number" id="ncEvery" min="0" value="10000" /></div>' +
+          '<div class="field"><label>قراءة العداد الحالية (كم)</label><input type="number" id="ncOdo" min="0" step="any" /></div>' +
+          '<div class="field"><label>آخر صيانة دورية عند (كم)</label><input type="number" id="ncService" min="0" step="any" /></div>' +
+          '<div class="field"><label>صيانة دورية كل (كم)</label><input type="number" id="ncEvery" min="0" step="any" value="10000" /></div>' +
           '<div class="field"><label>تاريخ انتهاء الترخيص</label><input type="date" id="ncLic" /></div>' +
           '<div class="field"><label>تاريخ انتهاء التأمين</label><input type="date" id="ncIns" /></div>' +
           "</div></div>" +
@@ -7822,7 +7899,7 @@ function qrSvg(text, pixelSize, label) {
           e.preventDefault();
           const plate = $("#ncPlate").value.trim(), model = $("#ncModel").value.trim();
           if (!plate) return fieldErr($("#ncPlate"), "رقم اللوحة مطلوب");
-          if (S.cars.some(c => c.plate === plate)) return fieldErr($("#ncPlate"), "هذه اللوحة مسجلة من قبل");
+          if (S.cars.some(c => normDigits(c.plate).replace(/\s+/g, "") === normDigits(plate).replace(/\s+/g, ""))) return fieldErr($("#ncPlate"), "هذه اللوحة مسجلة من قبل");
           if (!model) return fieldErr($("#ncModel"), "الموديل مطلوب");
           const odo = Number($("#ncOdo").value) || 0;
           const res = await mutate("cars.create", { plate, model, branch_id: $("#ncBranch").value, odometer: odo, last_service_km: Number($("#ncService").value) || odo, service_every: Number($("#ncEvery").value) || 0, license_exp: $("#ncLic").value || null, insurance_exp: $("#ncIns").value || null }, "أُضيفت السيارة " + plate);
@@ -7848,7 +7925,7 @@ function qrSvg(text, pixelSize, label) {
         };
       }
       /* ============ الحضور والانصراف الذكي (GPS) ============ */
-      const ATT = { status: null, list: null, month: TODAY.slice(0, 7), branch: "all",
+      const ATT = { status: null, list: null, todayList: null, month: TODAY.slice(0, 7), branch: "all",
                     pos: null, posErr: "", busy: false, loadedFor: "" };
       function attDistM(lat1, lng1, lat2, lng2) {
         const R = 6371000, dLa = (lat2 - lat1) * Math.PI / 180, dLn = (lng2 - lng1) * Math.PI / 180;
@@ -8004,15 +8081,17 @@ function qrSvg(text, pixelSize, label) {
       }
       async function attLoad() {
         const month = ATT.month;
-        const [st, li] = await Promise.all([
+        const [st, li, todayLi] = await Promise.all([
           api("attendance.status"),
           api("attendance.list?month=" + encodeURIComponent(month) +
-              (ATT.branch !== "all" ? "&branch_id=" + encodeURIComponent(ATT.branch) : ""))
+              (ATT.branch !== "all" ? "&branch_id=" + encodeURIComponent(ATT.branch) : "")),
+          /* لوحة النهاردة والمعلّق دائماً من شهر اليوم وكل الفروع — بغض النظر عن فلاتر الشهر */
+          api("attendance.list?month=" + encodeURIComponent(TODAY.slice(0, 7)))
         ]);
-        ATT.status = st; ATT.list = li; ATT.loadedFor = month + "|" + ATT.branch;
+        ATT.status = st; ATT.list = li; ATT.todayList = todayLi; ATT.loadedFor = month + "|" + ATT.branch;
       }
       function attMonthlySummary() {
-        const recs = (ATT.list ? ATT.list.records : []).filter(r => r.status !== "rejected")
+        const recs = (ATT.list ? ATT.list.records : []).filter(r => r.status === "approved" || r.status === "pending")
           .slice().sort((a, b) => a.recordedAt < b.recordedAt ? -1 : 1);
         const byUser = {};
         (ATT.list ? ATT.list.employees : []).forEach(e => {
@@ -8020,7 +8099,7 @@ function qrSvg(text, pixelSize, label) {
         });
         recs.forEach(r => {
           const u = byUser[r.userId] || (byUser[r.userId] = { name: r.userName, days: new Set(), late: 0, early: 0, pending: 0, hours: 0, open: null });
-          if (r.status === "pending") u.pending++;
+          if (r.status === "pending") { u.pending++; return; } /* الملخص الشهري للمعتمد فقط — المعلّق منفصل */
           if (r.type === "check_in") {
             u.days.add(r.date); if (r.isLate) u.late++;
             u.open = r;
@@ -8077,7 +8156,7 @@ function qrSvg(text, pixelSize, label) {
           '<div style="color:var(--muted);font-size:12.5px;font-weight:700;margin-top:10px">التأخير بعد ' + esc(st.lateAfter) +
           " · الانصراف المبكر قبل " + esc(st.earlyBefore) + "</div>" +
           (st.today.length
-            ? '<div class="tbl-wrap" style="margin-top:12px"><table class="live-tbl"><thead><tr><th>الوقت</th><th>النوع</th><th>الفرع</th><th>الموقع</th><th>الحالة</th></tr></thead><tbody>' +
+            ? '<div class="tbl-wrap" style="margin-top:12px"><table class="live-tbl att-tbl"><thead><tr><th>الوقت</th><th>النوع</th><th>الفرع</th><th>الموقع</th><th>الحالة</th></tr></thead><tbody>' +
               st.today.map(r => attRecordRow(r, false)).join("") + "</tbody></table></div>"
             : '<div style="margin-top:10px">' + emptyHTML("لسه ما سجلتش النهاردة") + "</div>") +
           "</div></div>";
@@ -8085,8 +8164,8 @@ function qrSvg(text, pixelSize, label) {
         let board = "", pending = "", monthly = "", ownerTools = "";
         if (isMgr) {
           const today = TODAY;
-          const recs = ATT.list.records;
-          const rows = ATT.list.employees.map(e => {
+          const recs = (ATT.todayList || ATT.list).records;
+          const rows = (ATT.todayList || ATT.list).employees.map(e => {
             const mine = recs.filter(r => r.userId === e.id && r.date === today && r.status !== "rejected")
               .sort((a, b) => a.recordedAt < b.recordedAt ? -1 : 1);
             const firstIn = mine.find(r => r.type === "check_in");
@@ -8102,12 +8181,12 @@ function qrSvg(text, pixelSize, label) {
               "</td></tr>";
           }).join("");
           board = '<div class="card" style="margin-top:16px"><div class="card-h"><h3>لوحة حضور النهاردة</h3></div>' +
-            '<div class="tbl-wrap"><table class="live-tbl"><thead><tr><th>الموظف</th><th>الحالة</th><th>الفرع</th><th>الموقع</th></tr></thead><tbody>' +
-            rows + "</tbody></table></div></div>";
+            '<div class="tbl-wrap"><table class="live-tbl att-tbl"><thead><tr><th>الموظف</th><th>الحالة</th><th>الفرع</th><th>الموقع</th></tr></thead><tbody>' +
+            (rows || '<tr><td colspan="4">لا يوجد موظفون لعرض لوحة حضور اليوم</td></tr>') + "</tbody></table></div></div>";
           const pend = recs.filter(r => r.status === "pending" && r.userId !== S.account);
           pending = '<div class="card" style="margin-top:16px"><div class="card-h"><h3>تسجيلات بانتظار الاعتماد</h3>' +
             (pend.length ? '<span class="pill amber">' + pend.length + "</span>" : '<span class="pill green">مفيش حاجة</span>') + "</div>" +
-            (pend.length ? '<div class="tbl-wrap"><table class="live-tbl"><thead><tr><th>الوقت</th><th>الموظف</th><th>النوع</th><th>الفرع</th><th>الموقع</th><th>الحالة</th><th></th></tr></thead><tbody>' +
+            (pend.length ? '<div class="tbl-wrap"><table class="live-tbl att-tbl"><thead><tr><th>الوقت</th><th>الموظف</th><th>النوع</th><th>الفرع</th><th>الموقع</th><th>الحالة</th><th></th></tr></thead><tbody>' +
               pend.map(r => attRecordRow(r, true).replace("</tr>",
                 '<td><button class="mini-btn" data-att-approve="' + r.id + '">اعتماد</button> ' +
                 '<button class="mini-btn" data-att-reject="' + r.id + '">رفض</button></td></tr>')).join("") +
@@ -8119,9 +8198,10 @@ function qrSvg(text, pixelSize, label) {
             '<div class="field" style="margin:0"><select class="inline-inp" id="attBranch"><option value="all">كل الفروع</option>' +
             S.branches.map(b => '<option value="' + b.id + '"' + (ATT.branch === b.id ? " selected" : "") + ">" + esc(b.name) + "</option>").join("") +
             '</select></div><button class="btn btn-blue" id="attCsvBtn">تصدير CSV / Excel</button></div>' +
-            '<div class="tbl-wrap"><table class="live-tbl"><thead><tr><th>الموظف</th><th>أيام الحضور</th><th>تأخير</th><th>انصراف مبكر</th><th>ساعات العمل</th><th>للاعتماد</th></tr></thead><tbody>' +
-            sum.map(u => "<tr><td>" + esc(u.name) + "</td><td class='num'>" + u.days + "</td><td class='num'>" + u.late +
-              "</td><td class='num'>" + u.early + "</td><td class='num'>" + u.hours + "</td><td class='num'>" + u.pending + "</td></tr>").join("") +
+            '<div class="tbl-wrap"><table class="live-tbl att-tbl"><thead><tr><th>الموظف</th><th>أيام الحضور</th><th>تأخير</th><th>انصراف مبكر</th><th>ساعات العمل</th><th>للاعتماد</th></tr></thead><tbody>' +
+            (sum.length ? sum.map(u => "<tr><td>" + esc(u.name) + "</td><td class='num'>" + u.days + "</td><td class='num'>" + u.late +
+              "</td><td class='num'>" + u.early + "</td><td class='num'>" + u.hours + "</td><td class='num'>" + u.pending + "</td></tr>").join("")
+              : '<tr><td colspan="6">لا توجد بيانات حضور معتمدة في هذا الشهر</td></tr>') +
             "</tbody></table></div></div>";
         }
         if (isOwner()) {
@@ -8301,6 +8381,7 @@ function qrSvg(text, pixelSize, label) {
         $("#abForm").onsubmit = async e => {
           e.preventDefault();
           const ids = $$(".abBranchCk").filter(c => c.checked).map(c => c.value);
+          if (!ids.length) { toast("المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ", true); return; }
           const res = await mutate("users.assign_branches", { user_id: u.id, branch_ids: ids }, "حُفظ ربط المشرف " + u.name + " بالفروع");
           if (res) { closeModal(); refresh(); }
         };
@@ -8447,6 +8528,7 @@ function qrSvg(text, pixelSize, label) {
           if (!/^[a-zA-Z0-9._-]{3,50}$/.test(username)) return fieldErr($("#nuUsername"), "اسم مستخدم إنجليزي 3 أحرف على الأقل (حروف/أرقام/._-)");
           if (password.length < 8) return fieldErr($("#nuPassword"), "كلمة السر المؤقتة لازم تكون 8 أحرف على الأقل");
           const branchIds = role === "supervisor" ? $$(".nuBranchCk").filter(c => c.checked).map(c => c.value) : [];
+          if (role === "supervisor" && !branchIds.length) return toast("المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل إضافة المستخدم", true);
           const payload = { name, username, password, role, branch_ids: branchIds };
           if (role !== "owner") payload.permissions = collectPerms("nu");
           const res = await mutate("users.create", payload, "أُضيف المستخدم " + name + " — يدخل باسم المستخدم وكلمة السر المؤقتة ويغيّرها عند أول دخول");
@@ -8472,6 +8554,7 @@ function qrSvg(text, pixelSize, label) {
           if (!name) return fieldErr($("#euName"), "اسم الموظف مطلوب");
           const role = $("#euRole").value;
           const branchIds = role === "supervisor" ? $$(".euBranchCk").filter(c => c.checked).map(c => c.value) : [];
+          if (role === "supervisor" && !branchIds.length) return toast("المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ", true);
           const res = await mutate("users.update", { user_id: u.id, name, role, branch_ids: branchIds }, "حُفظت تعديلات المستخدم " + name);
           if (res) { closeModal(); refresh(); }
         };
@@ -8623,7 +8706,9 @@ function qrSvg(text, pixelSize, label) {
           else if (act === "reset-comm") {
             const key = el.dataset.key;
             const [sid, cid, did] = key.split("|");
-            mutate("commission.reset", { shift_id: sid, car_id: cid, driver_id: did }, "أُعيدت العمولة للحساب التلقائي").then(r => { if (r) closeModal(); });
+            confirmDlg("إعادة العمولة للتلقائي", '<p style="font-weight:700;line-height:1.8;margin:0">هيتلغي التعديل اليدوي وترجع العمولة للحساب التلقائي المخزن على الحركات. متأكد؟</p>', "نعم، أعدها للتلقائي", () => {
+              mutate("commission.reset", { shift_id: sid, car_id: cid, driver_id: did }, "أُعيدت العمولة للحساب التلقائي").then(r => { if (r) closeModal(); });
+            }, true);
           }
           else if (act === "withdraw") withdrawModal(id);
           else if (act === "recv-pay") recvPayModal(id);
@@ -8739,6 +8824,7 @@ function qrSvg(text, pixelSize, label) {
             }
           }
           else if (act === "export-report") {
+            if (!hasPerm("reports.view")) { toast("تصدير التقارير بصلاحية عرض التقارير فقط", true); return; }
             const list = reportList();
             downloadCSV("report.csv",
               [["التاريخ", "الفرع", "السيارة", "السائق", "من", "إلى", "كم الرحلة", "السعر", "العملة", "طريقة الدفع", "فرع الكازينو", "رقم الإيصال", "الحالة"]]

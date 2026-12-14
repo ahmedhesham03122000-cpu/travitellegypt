@@ -622,7 +622,7 @@ for token in ['RENDER.bookings', 'function bookingModal',
               'سبب تجاوز التعارض (إجباري للمتابعة)', 'booking_conflict',
               'force_conflict', 'conflict_override_reason',
               'واتساب للسائق', 'wa.me', 'WhatsApp Business API',
-              'أُرسل للسائق واتساب', 'بدء الرحلة', 'لا توجد وردية مفتوحة',
+              'فُتح رابط واتساب للسائق', 'بدء الرحلة', 'لا توجد وردية مفتوحة',
               'لا توجد حجوزات مسجلة بعد', 'لا توجد حجوزات في هذا اليوم',
               'لا توجد حجوزات قادمة', 'غير مُعيَّن بعد',
               'datetime-local', 'bookings: []']:
@@ -717,7 +717,7 @@ for token in ['RENDER.fleet', 'function refreshFleet', 'function fleetPing',
               'function fleetPingHTML', 'function tickFleetTimers',
               'function fleetFmtDur', 'function fleetAgeText',
               'الأسطول الآن', 'السيارات اللي بره الآن',
-              'السيارات المتاحة حسب الفرع', 'مشاركة موقعي',
+              'السيارات حسب الفرع (المتاحة والبره عند العميل)', 'مشاركة موقعي',
               'perm: "fleet.view"', 'hasPerm("fleet.ping")',
               'data-act="fleet-ping"', 'data-act="fleet-refresh"',
               'fleetBranch', 'fleetBranchSel', 'fleet: null',
@@ -836,7 +836,7 @@ for token in ['QR-ENCODER-BEGIN', 'QR-ENCODER-END', 'function qrEncodeMatrix',
               "data-act='car-qr'", "data-act='driver-qr'",
               'data-act="print-car-qr-labels"', 'data-act="print-driver-qr-labels"',
               'hasPerm("cars.view")', 'hasPerm("drivers.view")',
-              'طباعة ملصقات QR للعربيات', 'طباعة ملصقات QR للسواقين',
+              'تنزيل نسخة للطباعة (ملصقات QR للعربيات)', 'تنزيل نسخة للطباعة (ملصقات QR للسواقين)',
               'امسح لفتح السجل (يتطلب تسجيل دخول)',
               'لا توجد تقييمات مسجلة لهذا السائق بعد',
               'api.php']:
@@ -1426,7 +1426,7 @@ for token in ['{ id: "morning", title: "تقرير الصباح"',
               'data-act="morning-print"', 'data-goto="morning"',
               'id="morningDate"', 'id="morningShareText"',
               'https://wa.me/?text=',
-              'مشاركة واتساب', 'نسخ نص الملخص', 'طباعة التقرير',
+              'مشاركة واتساب', 'نسخ نص الملخص', 'تنزيل نسخة للطباعة (التقرير)',
               'إيراد ورحلات يوم التقرير',
               'العهدة والخزنة — الآن',
               'رصيد الخزنة يظهر للمالك فقط',
@@ -1439,7 +1439,7 @@ for token in ['{ id: "morning", title: "تقرير الصباح"',
               'سيارات بره الآن',
               'حسابك غير مرتبط بأي فرع بعد — تقرير الصباح يظهر هنا',
               'WhatsApp Business API',
-              'sheetHead("MORNING-"']:
+              'sheetHead("صباح-"']:
     check(token in html, f'index.html morning report UI: {token}')
 # Run the morning builders under node with stubs: revenue table, custody
 # safe owner-only vs supervisor, unavailable sections show no numbers,
@@ -1577,7 +1577,7 @@ console.log(JSON.stringify({
   carriedAbsentSafe: carriedAbsent === "",
   shareCarried: share.includes("حركات مرحّلة بره (1)"),
   printCarried: print.includes("مرحّلة بره — أ ب ج 123"),
-  printLogo: print.includes("MORNING-2026-12-08") && print.includes("assets/logo.svg") && print.includes("تقرير الصباح")
+  printLogo: print.includes("صباح-2026-12-08") && print.includes("assets/logo.svg") && print.includes("تقرير الصباح")
 }));
 '''
 open('/tmp/trav_morning_check.js', 'w', encoding='utf-8').write(node_src)
@@ -2939,12 +2939,85 @@ check('<label>التحصيل</label>' in html and 'السعر المتفق عل�
 check("كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج" in api
       and "$tripType === 'paid' && $kmIn <=" in api,
       'server rejects km_in <= km_out on paid close')
-check('id="cmKmIn" min="0" placeholder="اكتب عداد الدخول" value=""' in html
+check('id="cmKmIn" min="0" step="any" placeholder="اكتب عداد الدخول" value=""' in html
       and "value=\"' + m.kmOut" not in html.split('id="cmKmIn"')[1][:200],
       'close form km_in starts empty, not prefilled with km_out')
 check('movements.correct_km' in api and 'تصحيح العداد' in html
       and 'سبب تصحيح العداد إجباري' in api,
       'closed movement km correction with mandatory reason + audit')
+
+# 15) Tab-by-tab audit fixes (2026-12-14)
+check('function normDigitsStr' in api and 'normDigitsStr(inp($b' in api
+      and 'const normDigits' in html and 'normSearch' in html,
+      'Arabic-Indic digit normalization server vNum/vInt + client inputs/search')
+check("csvCell" in html and "/^\\s*[=+\\-@\\t\\r]/" in html,
+      'CSV formula-injection prefix')
+check(html.count('تنزيل نسخة للطباعة') >= 8 and 'طباعة التقرير' not in html
+      and 'طباعة المانيفستو' not in html and 'طباعة الكشف' not in html,
+      'print-download buttons renamed تنزيل نسخة للطباعة')
+check('position:sticky;inset-inline-start:0' in html
+      and 'table.live-tbl:not(.att-tbl)' in html and 'att-tbl' in html,
+      'sticky first column; attendance tables keep core columns on mobile')
+check('bShifts.reduce' in html and 'yesterdaySameTime' in html
+      and 'S.yesterdaySameTime' not in html.split('RENDER.overview')[1].split('RENDER.shifts')[0],
+      'branch cards aggregate all today shifts; yesterdaySameTime computed')
+check('recvRemaining(r) > 0).reduce' in html and 'outsideCars' in html
+      and 'الصافي بعد العمولات والمصروفات' in html and '_emptySet' in html,
+      'dueTotal remaining>0; fleet excludes ended-outside; branch net; settings empty rejected')
+check('sh.receiverId === S.account);' in html.split('visibleShifts')[1][:200]
+      and 'مقفلة — بانتظار تأكيد الاستلام' in html and 'max="' in html.split('id="sfDate"')[1][:80]
+      and 'اكتب المعدود' in html and 'cnt-diff' in html,
+      'shifts receiver visible, badge, date max, counted empty + live diff')
+check('step="any" required' in html.split('mvKmOut')[1][:80]
+      and 'يوميات سياحة معروضة' in html and '_sortedShifts.find(s => s.status === "open")' in html
+      and 'كيلومتر الخروج مطلوب ولازم يكون أكبر من صفر' in html,
+      'manifest step any, footer totals, latest-open default, kmOut required')
+check('const useServer = false' in html and 'مسح الفلاتر' in html
+      and '<th>الحالة</th>' in html.split('RENDER.tourism')[1].split('nextReceipt')[0],
+      'tourism totals from displayed rows + status column + clear filters')
+check('فُتح رابط واتساب للسائق' in html and 'normDigits($("#bkPhone")' in html,
+      'bookings dispatched label + phone normalization')
+check('بره عند العميل' in html and "last_end_state" in api
+      and 'disabled title="السيارة في حركة مفتوحة">أوردر جديد من بره' not in html.split('RENDER.fleet')[1].split('RENDER.revenue')[0]
+      and 'مشاركة موقعك الحالي الآن؟' in html,
+      'fleet outside not available, dead button removed, share confirm')
+check('m.commissionAmount != null' in html and 'shiftExpenses(sh); /* كل صفوف المصروفات' in html
+      and 'kmTrip: ms.reduce' in html and 'مديونية على السائق' in html
+      and 'إعادة العمولة للتلقائي' in html,
+      'stored commission, revenue expenses=all rows, shift km sum, مديونية, reset confirm')
+check('إجمالي المسحوب للخزنة' in html and 'افتتاحي ' in html
+      and 'سجل حركات السحب إلى الخزنة يظهر للمالك فقط' not in html,
+      'custody rename + breakdown + safe hidden for non-owner')
+check('(b.total - b.paid) - (a.total - a.paid)' in html
+      and 'vNotFutureDate($date' in api and 'sentChannelLbl' in html
+      and 'لا توجد بيانات لإصدار كشف' in html,
+      'receivables sort/oldest/key, future payment rejected, channel Arabic, issue disabled')
+check('ATT.todayList' in html and 'الملخص الشهري للمعتمد فقط' in html
+      and 'لا توجد بيانات حضور معتمدة' in html,
+      'attendance today independent, monthly approved only, empty rows')
+check('متوسط المعروض' in html and 'الربحية منذ البداية' in html
+      and 'تكلفة الصيانة مطلوبة صراحة' in html
+      and "vNum($b, ['cost'], 'التكلفة', true" in api
+      and 'normMatchKey($existingCar' in api,
+      'ratings filtered chips, cars profit label/cost/plate dup normalized')
+check('{ id: "reports", title: "التقارير", group: "الإدارة", roles: ["owner", "supervisor"], perm: "reports.view" }' in html
+      and 'مقفلة بالجنيه فقط' in html and 'تاريخ البداية (' in html,
+      'reports perm gate + totals label + from>to message')
+check('الالكيلومترات' not in html and 'صافي السائقين قبل خصم الصيانة' in html
+      and '<tfoot><tr><td>الإجمالي</td>' in html.split('profitTableHTML')[1].split('profitExportRows')[0],
+      'profitability typo + drivers note + totals footer')
+check('بدل جداول فارغة متكررة' in html and 'دليل الألوان' in html,
+      'demand insufficient collapse + heatmap legend')
+check('«حتى الآن»' in html and html.count('data-act="morning-print"') == 1
+      and 'b.type === "casino" && !b.tripsClosed' in html,
+      'morning حتى الآن banner, one print button, casino zero rows excluded')
+check('r.perms.map' in html and 'المشرف لازم يرتبط بفرع واحد على الأقل' in html
+      and 'المشرف لازم يرتبط بفرع واحد على الأقل' in api,
+      'users role perms rendered + supervisor zero branches blocked client+server')
+check('آخر 300 قيد' in html and 'myNames.some' not in html
+      and 'حالة غير معروفة' in html and 'تفاصيل تقنية (IP / المتصفح)' in html
+      and 'S.odometerAlerts' in html.split('id: "audit"')[1][:300],
+      'audit badge counts, 300 note, no branch-name filter, unknown Arabic, IP/UA details')
 
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)
