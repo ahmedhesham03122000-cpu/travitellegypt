@@ -2847,5 +2847,18 @@ check('travitell-sheet.html' not in html and 'travitell-revenue-' in html
       and 'travitell-manifest-' in html and 'travitell-morning-' in html,
       'print filename includes sheet type + date')
 
+# 10) TEST-data cleanup action: owner-only + confirmation + keep-list guards
+_cl = api[api.index('function actionAdminCleanupTestData'):api.index('/* ------------------------------------------------------------------ dispatch */')]
+check('requireOwner($user)' in _cl and 'CLEANUP_TEST_DATA' in _cl
+      and "plate = '956'" in _cl and "name = 'Mahmoud Mohamed'" in _cl
+      and 'keptExtraDrivers' in _cl and 'التنضيف اتوقف' in _cl,
+      'cleanup action owner-only, confirmation, keep 956/Mahmoud, abort guards')
+check(api.count('admin.cleanup_test_data') == 2
+      and "case 'admin.cleanup_test_data': actionAdminCleanupTestData($user); break;" in api,
+      'cleanup action registered in post actions + dispatch')
+check('cleanup_test_data:' in _cl and 'audit(' in _cl,
+      'cleanup writes audit entry with deleted counts')
+
+
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)

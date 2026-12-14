@@ -12578,6 +12578,128 @@ function actionAttendanceApprove($user, $approve)
 function actionAttendanceApproveYes($user) { actionAttendanceApprove($user, true); }
 function actionAttendanceReject($user)     { actionAttendanceApprove($user, false); }
 
+/* ------------------------------------------------------------------ TEST data cleanup */
+
+/** Owner-only one-off cleanup of TEST operational data (approved by Ahmed
+ *  2026-12-14). Guarded by owner role + exact confirmation string.
+ *  Keeps branches, users/permissions, settings, car plate 956 and driver
+ *  Mahmoud Mohamed. Aborts untouched if real-looking data beyond the
+ *  known TEST inventory is found (bookings, maintenance, car files,
+ *  settlements, non-TEST cars). Non-TEST drivers other than Mahmoud are
+ *  KEPT and reported, never deleted silently. */
+function actionAdminCleanupTestData($user)
+{
+    requireOwner($user);
+    $b = body();
+    if ((string)inp($b, ['confirm'], '') !== 'CLEANUP_TEST_DATA') {
+        failValidation('لازم تأكيد صريح لتنضيف بيانات التجربة');
+    }
+    $tableExists = function ($t) {
+        return qVal('SHOW TABLES LIKE ?', [$t]) !== null;
+    };
+    $count = function ($t) use ($tableExists) {
+        return $tableExists($t) ? (int)qVal("SELECT COUNT(*) FROM `$t`") : 0;
+    };
+    // Preflight guards: real-looking data beyond TEST inventory => abort.
+    foreach (['bookings', 'maintenance_records', 'maintenance_schedules',
+              'car_attachments', 'car_violations', 'car_fuel_entries',
+              'driver_settlements', 'receivable_payments',
+              'receivable_statements', 'trip_ratings'] as $t) {
+        if ($count($t) > 0) {
+            failConflict('التنضيف اتوقف: فيه بيانات في ' . $t . ' مش ضمن بيانات التجربة المعروفة');
+        }
+    }
+    $keepCar = qOne("SELECT id FROM cars WHERE plate = '956'");
+    if ($keepCar === null) { failConflict('التنضيف اتوقف: عربية 956 مش موجودة'); }
+    $keepDriver = qOne("SELECT id FROM drivers WHERE name = 'Mahmoud Mohamed'");
+    if ($keepDriver === null) { failConflict('التنضيف اتوقف: السواق Mahmoud Mohamed مش موجود'); }
+    $testCarIds = [];
+    foreach (qAll('SELECT id, plate, model FROM cars WHERE id <> ?', [(int)$keepCar['id']]) as $c) {
+        if (preg_match('/test|اختبار/iu', $c['plate'] . ' ' . $c['model'])) {
+            $testCarIds[] = (int)$c['id'];
+        } else {
+            failConflict('التنضيف اتوقف: عربية مش موسومة TEST: ' . $c['plate']);
+        }
+    }
+    $testDriverIds = [];
+    $keptExtraDrivers = [];
+    foreach (qAll('SELECT id, name FROM drivers WHERE id <> ?', [(int)$keepDriver['id']]) as $d) {
+        if (preg_match('/test|اختبار/iu', $d['name'])) {
+            $testDriverIds[] = (int)$d['id'];
+        } else {
+            $keptExtraDrivers[] = $d['name'];
+        }
+    }
+    // Collect uploaded files to remove after commit.
+    $files = [];
+    if ($tableExists('shift_close_photos')) {
+        foreach (qAll('SELECT photo_path FROM shift_close_photos') as $r) {
+            $files[] = (string)$r['photo_path'];
+        }
+    }
+    if ($tableExists('attendance_records')) {
+        foreach (qAll("SELECT photo_path FROM attendance_records
+                       WHERE photo_path IS NOT NULL AND photo_path <> ''") as $r) {
+            $files[] = (string)$r['photo_path'];
+        }
+    }
+    $deleted = [];
+    $wipe = function ($t, $where = '', $params = []) use (&$deleted, $tableExists) {
+        if (!$tableExists($t)) { $deleted[$t] = 0; return; }
+        $st = q("DELETE FROM `$t`" . ($where === '' ? '' : ' WHERE ' . $where), $params);
+        $deleted[$t] = $st->rowCount();
+    };
+    txBegin();
+    foreach (['rating_attempts', 'rating_links', 'tracking_attempts', 'tracking_links',
+              'fleet_location_pings', 'shift_close_photos', 'trip_flags',
+              'odometer_alerts', 'alerts', 'movement_collection_edits',
+              'movement_payments', 'receivables', 'commission_adjustments',
+              'shift_expenses', 'custody_handovers', 'safe_withdrawals'] as $t) {
+        $wipe($t);
+    }
+    if ($tableExists('movements')) {
+        q('UPDATE movements SET parent_movement_id = NULL, carried_from_shift_id = NULL');
+    }
+    $wipe('movements');
+    $wipe('shifts');
+    $wipe('attendance_records');
+    $wipe('user_devices', "status = 'pending'");
+    $wipe('login_attempts');
+    $deleted['test_cars'] = 0;
+    foreach ($testCarIds as $id) {
+        $deleted['test_cars'] += q('DELETE FROM cars WHERE id = ?', [$id])->rowCount();
+    }
+    $deleted['test_drivers'] = 0;
+    foreach ($testDriverIds as $id) {
+        $deleted['test_drivers'] += q('DELETE FROM drivers WHERE id = ?', [$id])->rowCount();
+    }
+    audit((int)$user['id'], 'تنضيف بيانات التجربة TEST وتصفير العهدة والمستحقات',
+          'admin', null,
+          'cleanup_test_data:' . json_encode($deleted)
+          . ';kept_extra_drivers:' . implode(',', $keptExtraDrivers) . ';');
+    txCommit();
+    // Remove uploaded TEST files (inside uploads/ only).
+    $filesDeleted = 0;
+    foreach ($files as $p) {
+        $rel = ltrim(str_replace('\\', '/', $p), '/');
+        if (strpos($rel, 'uploads/') !== 0) { continue; }
+        $full = __DIR__ . '/' . $rel;
+        if (is_file($full) && @unlink($full)) { $filesDeleted++; }
+    }
+    // Reset auto-increment on emptied tables (DDL: after commit).
+    foreach (['shifts', 'movements', 'movement_payments', 'movement_collection_edits',
+              'alerts', 'shift_expenses', 'commission_adjustments', 'custody_handovers',
+              'safe_withdrawals', 'receivables', 'attendance_records',
+              'shift_close_photos', 'trip_flags', 'odometer_alerts',
+              'tracking_links', 'rating_links', 'fleet_location_pings'] as $t) {
+        if ($tableExists($t)) {
+            try { q("ALTER TABLE `$t` AUTO_INCREMENT = 1"); } catch (Throwable $ignored) { }
+        }
+    }
+    out(['deleted' => $deleted, 'filesDeleted' => $filesDeleted,
+         'keptExtraDrivers' => $keptExtraDrivers]);
+}
+
 /* ------------------------------------------------------------------ dispatch */
 
 $action = isset($_GET['action']) ? (string)$_GET['action'] : '';
@@ -12622,7 +12744,7 @@ $postActions = [
     'maintenance.car_service_update', 'settings.update',
     'branches.location',
     'attendance.checkin', 'attendance.checkout',
-    'attendance.approve', 'attendance.reject',
+    'attendance.approve', 'attendance.reject', 'admin.cleanup_test_data',
 ];
 
 try {
@@ -12758,6 +12880,7 @@ try {
             case 'attendance.checkout':    actionAttendanceCheckout($user); break;
             case 'attendance.approve':     actionAttendanceApproveYes($user); break;
             case 'attendance.reject':      actionAttendanceReject($user); break;
+            case 'admin.cleanup_test_data': actionAdminCleanupTestData($user); break;
             default:                       fail(404, 'unknown_action', 'إجراء غير معروف');
         }
     } else {
