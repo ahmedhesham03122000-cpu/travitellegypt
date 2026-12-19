@@ -2860,8 +2860,9 @@ function actionBootstrap($user)
                                      WHERE o.user_id = a.user_id AND o.type = 'check_out'
                                        AND o.status <> 'rejected' AND o.id > a.id)
                    ORDER BY a.id DESC", [(int)$user['id']]) as $r) {
+        $cairoTs = strtotime((string)$r['recorded_at'] . ' UTC');
         $myCheckins[] = ['branchId' => sid($r['branch_id']), 'status' => sstr($r['status']),
-                         'date' => dstr($r['recorded_at']), 'time' => substr((string)$r['recorded_at'], 11, 5)];
+                         'date' => date('Y-m-d', $cairoTs), 'time' => date('H:i', $cairoTs)];
     }
 
     $nextSerial = (int)qVal('SELECT COALESCE(MAX(serial), 0) + 1 FROM shifts');
@@ -5751,7 +5752,8 @@ function qualifyingCheckin($userId, $branchId, $shiftDate)
  *  E.g. check-in 18:00 (early for 19:00) => evening automatically. */
 function deriveShiftFromCheckin($recordedAt)
 {
-    $ts = strtotime((string)$recordedAt);
+    // attendance_records.recorded_at is DB NOW() (UTC); convert to Cairo.
+    $ts = strtotime((string)$recordedAt . ' UTC');
     $h = (int)date('G', $ts);
     if ($h >= 17 || $h < 5) {
         $start = $h < 5 ? $ts - 86400 : $ts;
