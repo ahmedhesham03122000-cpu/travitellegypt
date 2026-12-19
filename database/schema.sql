@@ -1399,17 +1399,13 @@ JOIN permissions p ON p.code IN (
     'fleet.view',
     'fleet.ping',
     'ratings.view',
-    'ratings.manage',
     'custody.view',
     'receivables.view',
-    'receivables.manage',
     'settlements.view',
-    'settlements.manage',
     -- Feature 13: supervisor views maintenance branch-scoped only;
     -- owner + maintenance role manage schedules/records by default
     -- (the owner may still open maintenance.manage per person).
     'maintenance.view',
-    'reports.view',
     'audit.view',
     'attendance.checkin',
     'attendance.view'

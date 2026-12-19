@@ -343,7 +343,7 @@ function vCoord($b, $keys, $label, $min, $max)
 {
     $v = normDigitsStr(inp($b, $keys, null));
     if ($v === null || $v === '' || is_bool($v) || !is_numeric($v)) {
-        failValidation('حقل «' . $label . '» مطلوب ولازم يكون رقمًا');
+        failValidation('حقل «' . $label . '» مطلوب ويجب أن يكون رقمًا');
     }
     $v = (float)$v;
     if (!is_finite($v) || $v < $min || $v > $max) {
@@ -575,6 +575,10 @@ function rolePermissionsMap()
         if (!isset($map[$r['role_code']])) { $map[$r['role_code']] = []; }
         if ($r['perm_code'] !== null) { $map[$r['role_code']][] = $r['perm_code']; }
     }
+    if (isset($map['supervisor'])) {
+        $map['supervisor'] = array_values(array_diff(
+            $map['supervisor'], supervisorRestrictedPermissions()));
+    }
     $order = array_flip(canonicalPermissions());
     foreach ($map as $role => $codes) {
         usort($codes, function ($a, $b) use ($order) {
@@ -588,7 +592,17 @@ function rolePermissionsMap()
 }
 
 /** Effective permissions: role_permissions overridden by user_permissions. */
-function effectivePermissions($userId, $roleId)
+function supervisorRestrictedPermissions()
+{
+    // Financial/reporting control is owner-level by default for a shift
+    // manager: he views branch receivables/settlements/ratings, but does
+    // not collect hotel receivables, pay driver settlements, moderate
+    // ratings, or open profitability/reports unless the owner grants
+    // that exact permission to him personally.
+    return ['receivables.manage', 'settlements.manage', 'ratings.manage', 'reports.view'];
+}
+
+function effectivePermissions($userId, $roleId, $roleCode = null)
 {
     $set = [];
     foreach (qAll('SELECT p.code FROM role_permissions rp
@@ -596,11 +610,17 @@ function effectivePermissions($userId, $roleId)
                    WHERE rp.role_id = ?', [$roleId]) as $r) {
         $set[$r['code']] = true;
     }
+    $explicitGrants = [];
     foreach (qAll('SELECT p.code, up.granted FROM user_permissions up
                    JOIN permissions p ON p.id = up.permission_id
                    WHERE up.user_id = ?', [$userId]) as $r) {
-        if ((int)$r['granted'] === 1) { $set[$r['code']] = true; }
+        if ((int)$r['granted'] === 1) { $set[$r['code']] = true; $explicitGrants[$r['code']] = true; }
         else { unset($set[$r['code']]); }
+    }
+    if ($roleCode === 'supervisor') {
+        foreach (supervisorRestrictedPermissions() as $code) {
+            if (empty($explicitGrants[$code])) { unset($set[$code]); }
+        }
     }
     $ordered = [];
     foreach (canonicalPermissions() as $code) {
@@ -620,7 +640,7 @@ function loadUserById($id)
         $branchIds[] = (int)$r['branch_id'];
     }
     $row['branch_ids']  = $branchIds;
-    $row['permissions'] = effectivePermissions((int)$row['id'], (int)$row['role_id']);
+    $row['permissions'] = effectivePermissions((int)$row['id'], (int)$row['role_id'], $row['role_code']);
     return $row;
 }
 
@@ -1186,7 +1206,7 @@ function ownerAlertsForBootstrap($user)
             'severity'   => $cm['severity'],
             'title'      => 'حركة مرحّلة ما تزال مفتوحة — سيارة ' . $cm['plate'],
             'message'    => 'السيارة ' . $cm['plate'] . ' (' . $cm['branchName']
-                . ') بره من ' . num0($cm['hoursOut']) . ' ساعة'
+                . ') خارج الفرع منذ ' . num0($cm['hoursOut']) . ' ساعة'
                 . ($cm['to'] !== '' ? ' — إلى ' . $cm['to'] : '')
                 . ' — السائق ' . $cm['driverName'],
             'movementId' => $cm['movementId'],
@@ -4197,7 +4217,7 @@ function morningShareText($d)
             . (int)$d['bookingsToday']['activeCount'] . ' حجز قائم';
     }
     if (!empty($d['carsOut']['available'])) {
-        $lines[] = 'سيارات بره الآن: '
+        $lines[] = 'سيارات خارج الفرع الآن: '
             . (int)$d['carsOut']['summary']['out']
             . ' (منها ' . (int)$d['carsOut']['summary']['overdue']
             . ' متأخرة عن موعد الرجوع المتوقع)';
@@ -5299,7 +5319,7 @@ function actionUsersCreate($user)
     $branchIds = vIdList($b, ['branch_ids', 'branchIds'], 'الفروع');
     if ($branchIds === null) { $branchIds = []; }
     if ($roleCode === 'supervisor' && count($branchIds) === 0) {
-        failValidation('المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل إنشاء الحساب');
+        failValidation('المشرف يجب أن يرتبط بفرع واحد على الأقل — اختر فرعاً قبل إنشاء الحساب');
     }
     validateUsername($username);
     validateBranchIdsExist($branchIds);
@@ -5349,7 +5369,7 @@ function actionUsersUpdate($user)
     $branchIds = vIdList($b, ['branch_ids', 'branchIds'], 'الفروع');
     if ($branchIds !== null) { validateBranchIdsExist($branchIds); }
     if ($roleCode === 'supervisor' && $branchIds !== null && count($branchIds) === 0) {
-        failValidation('المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ');
+        failValidation('المشرف يجب أن يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ');
     }
 
     if ($isSelf && $roleCode !== 'owner') {
@@ -5388,7 +5408,7 @@ function actionUsersAssignBranches($user)
     $branchIds = vIdList($b, ['branch_ids', 'branchIds'], 'الفروع');
     if ($branchIds === null) { failValidation('قائمة الفروع مطلوبة'); }
     if (($target['role_code'] ?? '') === 'supervisor' && count($branchIds) === 0) {
-        failValidation('المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ');
+        failValidation('المشرف يجب أن يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ');
     }
     validateBranchIdsExist($branchIds);
     txBegin();
@@ -5486,7 +5506,7 @@ function branchFields($b, $existing = null)
             : vInt($b, ['geofence_radius_m', 'geofenceRadiusM', 'radius'], 'نطاق الحضور (متر)', true, 10, 100000);
     }
     if (($lat === null) !== ($lng === null)) {
-        failValidation('لازم تدخل خط العرض وخط الطول معاً أو تسيبهم فاضيين');
+        failValidation('يجب تدخل خط العرض وخط الطول معاً أو تسيبهم فاضيين');
     }
     return [$name, $type, $code, $payRule, $target, $isActive, $lat, $lng, $radius];
 }
@@ -6078,7 +6098,7 @@ function shiftCloseDecodePhoto($b, $keys, $label, $required)
     $photo = inp($b, $keys, null);
     if ($photo === null || $photo === '') {
         if ($required) {
-            failValidation('لازم تصوّر ' . $label . ' قبل تقفيل الوردية — الصور بتظهر للإدارة فقط');
+            failValidation('يجب تصوير ' . $label . ' قبل إغلاق الوردية — الصور تظهر للإدارة فقط');
         }
         return null;
     }
@@ -6094,7 +6114,7 @@ function shiftCloseDecodePhoto($b, $keys, $label, $required)
     $info = @getimagesizefromstring($bin);
     $mimes = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
     if ($info === false || !isset($info['mime']) || !isset($mimes[$info['mime']])) {
-        failValidation($label . ' غير صالحة — لازم تكون صورة JPEG أو PNG');
+        failValidation($label . ' غير صالحة — يجب أن تكون صورة JPEG أو PNG');
     }
     $ext = $mimes[$info['mime']];
     if (function_exists('imagecreatefromstring') && function_exists('imagejpeg')) {
@@ -6137,13 +6157,13 @@ function shiftCloseSavePhoto($decoded)
     $base = __DIR__ . '/uploads';
     $dir = $base . '/shift-close';
     if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
-        fail(500, 'photo_save_failed', 'تعذّر حفظ صورة تقفيل الوردية على الخادم');
+        fail(500, 'photo_save_failed', 'تعذّر حفظ صورة إغلاق الوردية على الخادم');
     }
     ensureUploadsGuard($base);
     if (!is_file($base . '/index.html')) { @file_put_contents($base . '/index.html', ''); }
     $name = bin2hex(random_bytes(16)) . '.' . $decoded['ext'];
     if (@file_put_contents($dir . '/' . $name, $decoded['bin'], LOCK_EX) === false) {
-        fail(500, 'photo_save_failed', 'تعذّر حفظ صورة تقفيل الوردية على الخادم');
+        fail(500, 'photo_save_failed', 'تعذّر حفظ صورة إغلاق الوردية على الخادم');
     }
     return 'uploads/shift-close/' . $name;
 }
@@ -6152,21 +6172,21 @@ function shiftCloseSavePhoto($decoded)
  *  The stored path is never exposed. */
 function actionShiftClosePhoto($user)
 {
-    $id = vInt($_GET, ['id', 'photo_id', 'photoId'], 'صورة تقفيل الوردية', true, 1);
+    $id = vInt($_GET, ['id', 'photo_id', 'photoId'], 'صورة إغلاق الوردية', true, 1);
     $rec = qOne('SELECT scp.*, s.serial AS shift_serial, s.supervisor_id AS shift_supervisor_id,
                         s.branch_id AS shift_branch_id
                  FROM shift_close_photos scp
                  JOIN shifts s ON s.id = scp.shift_id WHERE scp.id = ?', [$id]);
     if ($rec === null || empty($rec['photo_path'])) {
-        failNotFound('صورة تقفيل الوردية غير موجودة');
+        failNotFound('صورة إغلاق الوردية غير موجودة');
     }
     $shiftRef = ['supervisor_id' => $rec['shift_supervisor_id'],
                  'branch_id' => $rec['shift_branch_id']];
     if (!canViewShiftClosePhotos($user, $shiftRef)) {
-        failForbidden('صور تقفيل الوردية بتظهر للمالك ومشرف الوردية وحاملي صلاحية عرض العهدة في الفرع فقط');
+        failForbidden('صور إغلاق الوردية تظهر للمالك ومشرف الوردية وحاملي صلاحية عرض العهدة في الفرع فقط');
     }
     $file = __DIR__ . '/uploads/shift-close/' . basename((string)$rec['photo_path']);
-    if (!is_file($file)) { failNotFound('صورة تقفيل الوردية غير موجودة'); }
+    if (!is_file($file)) { failNotFound('صورة إغلاق الوردية غير موجودة'); }
     try {
         audit((int)$user['id'],
               'عرض ' . shiftClosePhotoKindAr($rec['photo_kind'])
@@ -6280,8 +6300,8 @@ function actionShiftsClose($user)
                   : ' — مع ترحيل ' . count($carriedIds)
                     . ' حركة مفتوحة للوردية التالية')
               . ' — تسليم العهدة إلى ' . $receiver['name']
-              . (empty($closePhotoKinds) ? ' — بدون صور تقفيل'
-                  : ' — مع صور تقفيل (' . implode(' + ', array_map(
+              . (empty($closePhotoKinds) ? ' — بدون صور إغلاق'
+                  : ' — مع صور إغلاق (' . implode(' + ', array_map(
                         'shiftClosePhotoKindAr', $closePhotoKinds)) . ')'),
           'shift', $shiftId,
           'branch:' . $branch['name'] . ';receiver_id:' . $receiverId
@@ -7502,7 +7522,7 @@ function requireNoBookingConflict($b, $conflicts)
     $reason = trim(vStr($b, ['conflict_override_reason', 'conflictOverrideReason'],
                         'سبب تجاوز التعارض', false, 500, ''));
     if ($reason === '') {
-        failValidation('لازم تكتب سبب تجاوز تعارض التعيين');
+        failValidation('يجب كتابة سبب تجاوز تعارض التعيين');
     }
     return $reason;
 }
@@ -7764,7 +7784,7 @@ function actionBookingsDispatch($user)
     $number = whatsappNumber($driver['phone']);
     if (strlen($number) < 10) {
         failValidation('رقم هاتف السائق ' . $driver['name']
-            . ' غير مسجل أو غير صالح — سجّله من صفحة السواقين أولاً');
+            . ' غير مسجل أو غير صالح — سجّله من صفحة السائقين أولاً');
     }
     $branch = getBranch((int)$booking['branch_id']);
     $carLabel = '';
@@ -8184,7 +8204,7 @@ function fleetLiveData($user)
         } elseif ($r['open_movement_id'] !== null) {
             $branches[$i]['outCount']++;
         } elseif (isset($r['last_end_state']) && $r['last_end_state'] === 'outside') {
-            /* بره عند العميل: ليست متاحة — تظهر في القائمة بحالتها ولا تُحسب متاحة */
+            /* لدى العميل: ليست متاحة — تظهر في القائمة بحالتها ولا تُحسب متاحة */
             $branches[$i]['available'][] = [
                 'carId' => sid($r['id']),
                 'plate' => sstr($r['plate']),
@@ -8209,9 +8229,13 @@ function fleetLiveData($user)
     foreach ($out as $o) { if ($o['overdue']) { $overdueCount++; } }
     $availableCount = 0;
     $maintenanceCount = 0;
+    $outsideCount = 0;
+    $totalActive = 0;
     foreach ($branches as $br) {
         $availableCount += $br['availableCount'];
         $maintenanceCount += $br['maintenanceCount'];
+        $outsideCount += isset($br['outsideCount']) ? $br['outsideCount'] : 0;
+        $totalActive += $br['totalActive'];
     }
     return [
         'generatedAt' => date('Y-m-d H:i:s'),
@@ -8222,6 +8246,8 @@ function fleetLiveData($user)
             'available' => $availableCount,
             'overdue' => $overdueCount,
             'maintenance' => $maintenanceCount,
+            'outside' => $outsideCount,
+            'totalActive' => $totalActive,
         ],
         'out' => $out,
         'branches' => $branches,
@@ -8345,7 +8371,7 @@ function carFileDecodeUpload($b, $kind)
     if ($declaredMime === 'application/pdf'
         || substr($bin, 0, 5) === '%PDF-') {
         if ($kind === 'photo') {
-            failValidation('صور السيارة لازم تكون صورة — ملف PDF يترفع كمستند');
+            failValidation('صور السيارة يجب أن تكون صورة — ملف PDF يترفع كمستند');
         }
         if (substr($bin, 0, 5) !== '%PDF-') {
             failValidation('ملف PDF غير صالح');
@@ -8364,7 +8390,7 @@ function carFileDecodeUpload($b, $kind)
               'image/webp' => 'webp'];
     if ($info === false || !isset($info['mime'])
         || !isset($mimes[$info['mime']])) {
-        failValidation('الملف غير صالح — لازم يكون صورة JPEG أو PNG أو مستند PDF');
+        failValidation('الملف غير صالح — يجب أن يكون صورة JPEG أو PNG أو مستند PDF');
     }
     $ext = $mimes[$info['mime']];
     $mime = $info['mime'];
@@ -8698,7 +8724,7 @@ function carFileData($user, $car)
             'الاستهلاك يتحسب أولاً بين تعبئتين «فل تانك»: اللترات المضافة بعد أول فل تانك لحد الفل تانك اللي بعده شاملاً، على فرق العداد — وده الأدق.',
             'لو مفيش فترتين فل تانك صالحين، يتحسب بين قراءات عداد متتالية (لترات التعبئة الأخيرة على المسافة) وده تقريبي لو التعبئات جزئية.',
             'الفترات أقل من 20 كم بتتستبعد كضوضاء، ولو البيانات أقل من كده الاستهلاك يظهر «غير كافٍ» من غير تخمين.',
-            'مصروفات وقود الورديات تكلفة فقط (من غير لترات أو عداد): بتظهر منفصلة ولا تدخل حساب الاستهلاك ولا تُجمع مع سجل الوقود اليدوي حتى لا تتكرر نفس التعبئة.',
+            'مصروفات وقود الورديات تكلفة فقط (من غير لترات أو عداد): تظهر منفصلة ولا تدخل حساب الاستهلاك ولا تُجمع مع سجل الوقود اليدوي حتى لا تتكرر نفس التعبئة.',
             'تنبيه الاستهلاك الشاذ: أعلى من وسيط باقي السيارات بأكثر من 30%، وبشرط وجود 3 سيارات أخرى على الأقل ببيانات كافية وفترتين محسوبتين على الأقل لهذه السيارة.',
         ],
     ];
@@ -8996,7 +9022,7 @@ function carFuelFields($b, $existing = null)
         ? vNum($b, ['liters'], 'اللترات', true, 0, 500)
         : ($existing === null ? null : (float)$existing['liters']);
     if ($liters === null || $liters <= 0) {
-        failValidation('حقل «اللترات» مطلوب ولازم يكون أكبر من صفر');
+        failValidation('حقل «اللترات» مطلوب ويجب أن يكون أكبر من صفر');
     }
     $cost = hasInp($b, ['cost'])
         ? vNum($b, ['cost'], 'تكلفة الوقود', true, 0, 1000000)
@@ -9304,7 +9330,7 @@ function parseExpectedReturn($b, $outAt)
     $outTs = strtotime($outAt);
     $expTs = strtotime($expected);
     if ($outTs === false || $expTs === false || $expTs <= $outTs) {
-        failValidation('موعد الرجوع المتوقع لازم يكون بعد وقت الخروج');
+        failValidation('موعد الرجوع المتوقع يجب أن يكون بعد وقت الخروج');
     }
     if ($expTs > $outTs + 7 * 86400) {
         failValidation('موعد الرجوع المتوقع بعيد جداً — راجع التاريخ (أقصى حد أسبوع من الخروج)');
@@ -10479,7 +10505,7 @@ function actionMovementsCreate($user)
     $beneficiary = vStr($b, ['beneficiary'], 'المستفيد من الطلب المجاني',
                         false, 255, '');
     if ($tripType === 'free' && $beneficiary === '') {
-        failValidation('الطلب المجاني لازم يتسجل المستفيد منه');
+        failValidation('الطلب المجاني يجب تسجيل المستفيد منه');
     }
     $dailyValue = vNum($b, ['daily_value', 'dailyValue'], 'القيمة اليومية',
                        false, 0, 100000000, null);
@@ -10506,7 +10532,7 @@ function actionMovementsCreate($user)
             failValidation('الطلب المتسلسل يكون بعد حركة منتهية عند العميل فقط');
         }
         if ((int)$parent['car_id'] !== $carId) {
-            failValidation('الطلب المتسلسل لازم يكون على نفس سيارة الحركة السابقة');
+            failValidation('الطلب المتسلسل يجب أن يكون على نفس سيارة الحركة السابقة');
         }
         $existingChild = qOne(
             "SELECT id FROM movements WHERE parent_movement_id = ?
@@ -10747,7 +10773,7 @@ function actionMovementsClose($user)
             ? sstr($movement['beneficiary']) : '');
     $beneficiary = trim($beneficiary);
     if ($tripType === 'free' && $beneficiary === '') {
-        failValidation('الطلب المجاني لازم يتسجل المستفيد منه');
+        failValidation('الطلب المجاني يجب تسجيل المستفيد منه');
     }
     $dailyValue = hasInp($b, ['daily_value', 'dailyValue'])
         ? vNum($b, ['daily_value', 'dailyValue'], 'القيمة اليومية',
@@ -10769,7 +10795,7 @@ function actionMovementsClose($user)
         $kmIn = vNum($b, ['km_in', 'kmIn'], 'عداد الدخول', true, 0, 10000000);
     }
     if ($tripType === 'paid' && $kmIn <= (float)$movement['km_out']) {
-        failValidation('كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج (' . num0($movement['km_out']) . ') — رحلة من غير كيلومترات ما تتقفلش');
+        failValidation('كيلومتر الدخول يجب أن يكون أكبر من كيلومتر الخروج (' . num0($movement['km_out']) . ') — رحلة من غير كيلومترات ما تتُغلقش');
     }
     if ($kmIn < (float)$movement['km_out']) {
         failValidation('عداد الدخول لا يمكن أن يكون أقل من عداد الخروج');
@@ -10981,7 +11007,7 @@ function actionMovementsEditCollection($user)
             failForbidden('تعديل التحصيل للمشرف صاحب الوردية أو المالك فقط');
         }
         if ($shift['status'] !== 'open') {
-            failConflict('الوردية مغلقة — تعديل التحصيل بعد التقفيل للمالك فقط');
+            failConflict('الوردية مغلقة — تعديل التحصيل بعد الإغلاق للمالك فقط');
         }
     }
     if ($movement['status'] !== 'closed') {
@@ -11074,7 +11100,7 @@ function actionMovementsEditCollection($user)
                 $parts[] = $cur . ' ' . ($delta > 0 ? '+' : '') . num0($delta);
             }
         }
-        $custodyNote = 'تعديل بعد تقفيل الوردية — فرق عهدة: '
+        $custodyNote = 'تعديل بعد إغلاق الوردية — فرق عهدة: '
             . (empty($parts) ? '0' : implode('، ', $parts));
     }
 
@@ -11154,7 +11180,7 @@ function actionMovementsCorrectKm($user)
     if ($reason === '') { failValidation('سبب تصحيح العداد إجباري'); }
     $type = movementTripType($movement);
     if ($type === 'paid' && $kmIn <= (float)$movement['km_out']) {
-        failValidation('كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج (' . num0($movement['km_out']) . ')');
+        failValidation('كيلومتر الدخول يجب أن يكون أكبر من كيلومتر الخروج (' . num0($movement['km_out']) . ')');
     }
     if ($kmIn < (float)$movement['km_out']) {
         failValidation('عداد الدخول لا يمكن أن يكون أقل من عداد الخروج');
@@ -11965,7 +11991,7 @@ function maintenanceScheduleFields($b, $existing = null)
             ? null : (int)$existing['interval_days']);
     if ($intervalDays !== null && $intervalDays <= 0) { $intervalDays = null; }
     if ($intervalKm === null && $intervalDays === null) {
-        failValidation('لازم تحدد فترة للبند: كل كام كيلومتر و/أو كل كام يوم');
+        failValidation('يجب تحديد فترة للبند: كل كم كيلومتراً و/أو كل كم يوماً');
     }
     $lastDoneKm = hasKey($b, ['last_done_km', 'lastDoneKm'])
         ? vNum($b, ['last_done_km', 'lastDoneKm'], 'آخر مرة عند (كم)', false, 0, 10000000, null)
@@ -12208,7 +12234,7 @@ function actionSettingsUpdate($user)
     }
     if (hasInp($b, ['shiftClosePhotosRequired', 'shift_close_photos_required'])) {
         $photosReq = vBool($b, ['shiftClosePhotosRequired', 'shift_close_photos_required'], null);
-        if ($photosReq === null) { failValidation('قيمة «صور تقفيل الوردية إجبارية» غير صالحة'); }
+        if ($photosReq === null) { failValidation('قيمة «صور إغلاق الوردية إجبارية» غير صالحة'); }
         $updates['shift_close_photos_required'] = $photosReq ? '1' : '0';
     }
     if (hasInp($b, ['tripFlagMinPrice', 'trip_flag_min_price_egp'])) {
@@ -12257,7 +12283,7 @@ function actionSettingsUpdate($user)
             $threshold = (float)$thresholdValue;
             if (!is_finite($threshold) || $threshold < 0
                 || $threshold > 100000000) {
-                failValidation('حد تنبيه رصيد المستحقات لازم يكون صفراً أو أكثر (صفر = التنبيه موقوف لهذا الفرع)');
+                failValidation('حد تنبيه رصيد المستحقات يجب أن يكون صفراً أو أكثر (صفر = التنبيه موقوف لهذا الفرع)');
             }
             getBranch((int)$branchKey);
             $recvThresholds[(int)$branchKey] = round($threshold, 2);
@@ -12289,7 +12315,7 @@ function actionSettingsUpdate($user)
               . '% — تأخير بعد ' . $settings['attendance_late_after']
               . ' — انصراف مبكر قبل ' . $settings['attendance_early_leave_before']
               . ' — السيلفي ' . ($settings['attendance_selfie_required'] === '1' ? 'إجباري' : 'اختياري')
-              . ' — صور تقفيل الوردية ' . ($settings['shift_close_photos_required'] === '1' ? 'إجبارية' : 'اختيارية')
+              . ' — صور إغلاق الوردية ' . ($settings['shift_close_photos_required'] === '1' ? 'إجبارية' : 'اختيارية')
               . ' — حد سعر الرحلة الأدنى ' . num0($settings['trip_flag_min_price_egp']) . ' ج.م'
               . ' — أقصى سرعة منطقية ' . num0($settings['trip_flag_max_speed_kmh']) . ' كم/ساعة'
               . ' — حد تنبيه تقادم المستحقات '
@@ -12469,7 +12495,7 @@ function attendanceDecodePhoto($b, $settings)
     $info = @getimagesizefromstring($bin);
     $mimes = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
     if ($info === false || !isset($info['mime']) || !isset($mimes[$info['mime']])) {
-        failValidation('صورة السيلفي غير صالحة — لازم تكون صورة JPEG أو PNG');
+        failValidation('صورة السيلفي غير صالحة — يجب أن تكون صورة JPEG أو PNG');
     }
     $ext = $mimes[$info['mime']];
     if (function_exists('imagecreatefromstring') && function_exists('imagejpeg')) {
@@ -12518,7 +12544,7 @@ function actionAttendancePhoto($user)
         || isOwner($user) || hasPerm($user, 'attendance.manage')
         || (isSupervisor($user) && $rec['branch_id'] !== null
             && in_array((int)$rec['branch_id'], $user['branch_ids'], true));
-    if (!$canView) { failForbidden('صورة السيلفي بتظهر للإدارة فقط'); }
+    if (!$canView) { failForbidden('صورة الحضور تظهر للإدارة فقط'); }
     $file = __DIR__ . '/uploads/attendance/' . basename((string)$rec['photo_path']);
     if (!is_file($file)) { failNotFound('صورة السيلفي غير موجودة'); }
     try {
@@ -12814,14 +12840,12 @@ function actionAttendanceApprove($user, $approve)
                  WHERE a.id = ? FOR UPDATE', [$id]);
     if ($rec === null) { failNotFound('سجل الحضور غير موجود'); }
     if ((int)$rec['user_id'] === (int)$user['id']) {
-        failForbidden('مش تقدر تعتمد تسجيلك بنفسك');
+        failForbidden('لا يمكنك اعتماد تسجيلك بنفسك');
     }
-    $canApprove = isOwner($user) || hasPerm($user, 'attendance.manage')
-        || (isSupervisor($user) && $rec['branch_id'] !== null
-            && in_array((int)$rec['branch_id'], $user['branch_ids'], true));
-    if (!$canApprove) { failForbidden('اعتماد الحضور للمالك أو مشرف الفرع فقط'); }
+    $canApprove = isOwner($user) || hasPerm($user, 'attendance.manage');
+    if (!$canApprove) { failForbidden('اعتماد الحضور متاح للمالك فقط'); }
     if ($rec['status'] !== 'pending') {
-        failConflict('السجل ده مش بانتظار الاعتماد');
+        failConflict('هذا السجل ليس بانتظار الاعتماد');
     }
     $newStatus = $approve ? 'approved' : 'rejected';
     q('UPDATE attendance_records SET status = ?, approved_by = ?, approved_at = NOW() WHERE id = ?',
@@ -12852,7 +12876,7 @@ function actionAdminCleanupTestData($user)
     requireOwner($user);
     $b = body();
     if ((string)inp($b, ['confirm'], '') !== 'CLEANUP_TEST_DATA') {
-        failValidation('لازم تأكيد صريح لتنضيف بيانات التجربة');
+        failValidation('يلزم تأكيد صريح لتنظيف بيانات التجربة');
     }
     $tableExists = function ($t) {
         return qVal('SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [$t]) !== null;
@@ -12865,7 +12889,7 @@ function actionAdminCleanupTestData($user)
         $realBookings = (int)qVal("SELECT COUNT(*) FROM bookings
             WHERE client_name NOT LIKE '%TEST%' AND COALESCE(notes,'') NOT LIKE '%TEST%'");
         if ($realBookings > 0) {
-            failConflict('التنضيف اتوقف: فيه حجوزات مش موسومة TEST');
+            failConflict('التنضيف اتوقف: فيه حجوزات ليس موسومة TEST');
         }
     }
     foreach (['maintenance_records', 'maintenance_schedules',
@@ -12873,19 +12897,19 @@ function actionAdminCleanupTestData($user)
               'driver_settlements', 'receivable_payments',
               'receivable_statements', 'trip_ratings'] as $t) {
         if ($count($t) > 0) {
-            failConflict('التنضيف اتوقف: فيه بيانات في ' . $t . ' مش ضمن بيانات التجربة المعروفة');
+            failConflict('التنضيف اتوقف: فيه بيانات في ' . $t . ' ليس ضمن بيانات التجربة المعروفة');
         }
     }
     $keepCar = qOne("SELECT id FROM cars WHERE plate = '956'");
-    if ($keepCar === null) { failConflict('التنضيف اتوقف: عربية 956 مش موجودة'); }
+    if ($keepCar === null) { failConflict('التنضيف اتوقف: عربية 956 ليس موجودة'); }
     $keepDriver = qOne("SELECT id FROM drivers WHERE name = 'Mahmoud Mohamed'");
-    if ($keepDriver === null) { failConflict('التنضيف اتوقف: السواق Mahmoud Mohamed مش موجود'); }
+    if ($keepDriver === null) { failConflict('التنضيف اتوقف: السواق Mahmoud Mohamed ليس موجود'); }
     $testCarIds = [];
     foreach (qAll('SELECT id, plate, model FROM cars WHERE id <> ?', [(int)$keepCar['id']]) as $c) {
         if (preg_match('/test|اختبار/iu', $c['plate'] . ' ' . $c['model'])) {
             $testCarIds[] = (int)$c['id'];
         } else {
-            failConflict('التنضيف اتوقف: عربية مش موسومة TEST: ' . $c['plate']);
+            failConflict('التنضيف اتوقف: عربية ليس موسومة TEST: ' . $c['plate']);
         }
     }
     $testDriverIds = [];
@@ -12993,7 +13017,7 @@ $postActions = [
     'drivers.create', 'drivers.update',
     'shifts.open', 'shifts.close', 'shifts.confirm_handover',
     'movements.create', 'movements.close', 'movements.cancel',
-    'movements.edit_collection',
+    'movements.edit_collection', 'movements.correct_km',
     'alerts.acknowledge', 'alerts.resolve',
     'trip_flags.review', 'trip_flags.dismiss',
     'devices.approve', 'devices.block',

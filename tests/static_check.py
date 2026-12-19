@@ -167,7 +167,7 @@ for token in ['function haversineM', 'function actionAttendanceRecord',
               'function actionAttendanceStatus', 'function actionAttendanceList',
               'function actionAttendanceApprove', 'function actionBranchesLocation',
               'attendance_late_after', 'attendance_early_leave_before',
-              'خارج نطاق الفرع', 'مش تقدر تعتمد تسجيلك بنفسك', 'function vCoord']:
+              'خارج نطاق الفرع', 'لا يمكنك اعتماد تسجيلك بنفسك', 'function vCoord']:
     check(token in api, f'api.php attendance: {token}')
 for act in ['attendance.status', 'attendance.list', 'attendance.checkin',
             'attendance.checkout', 'attendance.approve', 'attendance.reject',
@@ -380,10 +380,10 @@ for token in ['function shiftClosePhotoKindAr', 'function canViewShiftClosePhoto
               'shifts.close_photo', "'closePhotos'",
               "hasPerm($user, 'custody.view')",
               "in_array((int)$shift['branch_id'], $user['branch_ids'], true)",
-              'لازم تصوّر', 'قبل تقفيل الوردية',
+              'يجب تصوير', 'قبل إغلاق الوردية',
               "'cash_photo', 'cashPhoto'", "'revenue_sheet_photo', 'revenueSheetPhoto'",
               'INSERT INTO shift_close_photos', "'shift_close_photo'",
-              'close_photos:', 'صور تقفيل الوردية بتظهر للمالك ومشرف الوردية',
+              'close_photos:', 'صور إغلاق الوردية تظهر للمالك ومشرف الوردية',
               'صورة النقدية المعدودة', 'صورة كشف الإيراد',
               "'shiftClosePhotosRequired'"]:
     check(token in api, f'api.php shift-close photos: {token}')
@@ -399,12 +399,12 @@ for token in ['function scCaptureModal', 'function scCompressImage',
               '1200 / Math.max', 'data-close-photo', 'data-sc-capture', 'data-sc-file',
               'cash_photo: cashPhoto', 'revenue_sheet_photo: sheetPhoto',
               'shiftClosePhotosRequired', 'setShiftClosePhotosReq',
-              'صور تقفيل الوردية إجبارية', 'صورة النقدية المعدودة (العهدة)',
-              'صورة كشف الإيراد', 'صور تقفيل الوردية',
-              'لا توجد صور تقفيل مسجلة لهذه الوردية',
-              'صور تقفيل الورديات المقفلة',
+              'صور إغلاق الوردية إجبارية', 'صورة النقدية المعدودة (العهدة)',
+              'صورة كشف الإيراد', 'صور إغلاق الوردية',
+              'لا توجد صور إغلاق مسجلة لهذه الوردية',
+              'صور إغلاق الورديات المقفلة',
               'لا توجد ورديات مقفلة بعد',
-              'لازم تصوّر النقدية المعدودة وكشف الإيراد قبل تقفيل الوردية',
+              'يجب تصوير النقدية المعدودة وكشف الإيراد قبل إغلاق الوردية',
               'hasPerm("custody.view")']:
     check(token in html, f'index.html shift-close photos UI: {token}')
 mig3_path = os.path.join(ROOT, 'migration-03-shift-close-photos.sql')
@@ -580,7 +580,7 @@ for token in ['function bookingStatusAr', 'function bookingPayAr',
               'DATE_ADD(b.pickup_at, INTERVAL b.duration_minutes MINUTE) > ?',
               "m.status = 'open'",
               "'booking_conflict'", 'force_conflict', 'conflict_override_reason',
-              'لازم تكتب سبب تجاوز تعارض التعيين',
+              'يجب كتابة سبب تجاوز تعارض التعيين',
               'السيارة في الصيانة ولا يمكن تعيينها لحجز',
               'السائق لا يتبع فرع الحجز',
               "'in_progress' => []", 'لم يحضر العميل',
@@ -693,7 +693,7 @@ for token in ['function fleetScope', 'function shapeFleetPing',
               "om.status = 'open'",
               "c.is_active = 1",
               "'availableCount'", "'maintenanceCount'",
-              'موعد الرجوع المتوقع لازم يكون بعد وقت الخروج',
+              'موعد الرجوع المتوقع يجب أن يكون بعد وقت الخروج',
               'expected_return_at, km_out',
               'strtotime($outAt) + (int)$booking[\'duration_minutes\'] * 60',
               "'expectedReturnAt' => empty($r['expected_return_at'])",
@@ -716,8 +716,8 @@ for token in ['RENDER.fleet', 'function refreshFleet', 'function fleetPing',
               'function fleetGetPos', 'function fleetOutCardHTML',
               'function fleetPingHTML', 'function tickFleetTimers',
               'function fleetFmtDur', 'function fleetAgeText',
-              'الأسطول الآن', 'السيارات اللي بره الآن',
-              'السيارات حسب الفرع (المتاحة والبره عند العميل)', 'مشاركة موقعي',
+              'الأسطول', 'السيارات خارج الفرع الآن',
+              'السيارات حسب الفرع (المتاحة ولدى العميل)', 'مشاركة موقعي',
               'perm: "fleet.view"', 'hasPerm("fleet.ping")',
               'data-act="fleet-ping"', 'data-act="fleet-refresh"',
               'fleetBranch', 'fleetBranchSel', 'fleet: null',
@@ -728,13 +728,13 @@ for token in ['RENDER.fleet', 'function refreshFleet', 'function fleetPing',
               'لا يوجد موقع مشارَك لهذه الرحلة بعد',
               'لا يوجد موعد رجوع متوقع مسجل',
               'متأخرة عن موعد الرجوع', 'من مدة الحجز المتوقعة',
-              'لا توجد سيارات بره الآن', 'لا توجد سيارات متاحة في هذا الفرع الآن',
+              'لا توجد سيارات خارج الفرع الآن', 'لا توجد سيارات متاحة في هذا الفرع الآن',
               '}, 45000);', '}, 1000);',
               'mvExpectedReturn', 'bkExpectedReturn',
               'موعد الرجوع المتوقع (اختياري)',
               'expected_return_at: $("#mvExpectedReturn").value',
               'expected_return_at: $("#bkExpectedReturn").value',
-              'عرض الأسطول الآن', 'مشاركة موقع رحلة جارية', '["الأسطول"',
+              'عرض الأسطول', 'مشاركة موقع رحلة جارية', '["الأسطول"',
               'حسابك غير مرتبط بأي فرع بعد — لا يوجد أسطول لعرضه']:
     check(token in html, f'index.html live fleet UI: {token}')
 check('الأسطول' in api, 'permission group present in UI+API: الأسطول')
@@ -827,7 +827,7 @@ for token in ['QR-ENCODER-BEGIN', 'QR-ENCODER-END', 'function qrEncodeMatrix',
               'let pendingQrTarget = null', 'parseQrDeepLink',
               'new URLSearchParams(location.search)',
               'function consumeQrDeepLink', 'history.replaceState',
-              'loginQrNote', 'سجّل دخولك وهيتفتح سجلّه مباشرة بعد الدخول',
+              'loginQrNote', 'سجّل دخولك وسيُفتح سجلّه مباشرة بعد الدخول',
               'رابط QR غير صالح: ',
               'function openQrHistory', 'qr.history?kind=',
               'function qrHistoryModal', 'function qrModal',
@@ -836,7 +836,7 @@ for token in ['QR-ENCODER-BEGIN', 'QR-ENCODER-END', 'function qrEncodeMatrix',
               "data-act='car-qr'", "data-act='driver-qr'",
               'data-act="print-car-qr-labels"', 'data-act="print-driver-qr-labels"',
               'hasPerm("cars.view")', 'hasPerm("drivers.view")',
-              'تنزيل نسخة للطباعة (ملصقات QR للعربيات)', 'تنزيل نسخة للطباعة (ملصقات QR للسواقين)',
+              'تنزيل نسخة للطباعة (ملصقات QR للسيارات)', 'تنزيل نسخة للطباعة (ملصقات QR للسائقين)',
               'امسح لفتح السجل (يتطلب تسجيل دخول)',
               'لا توجد تقييمات مسجلة لهذا السائق بعد',
               'api.php']:
@@ -1436,7 +1436,7 @@ for token in ['{ id: "morning", title: "تقرير الصباح"',
               'تنبيهات مفتوحة — الآن',
               'غير متاح بصلاحياتك',
               'حجوزات اليوم',
-              'سيارات بره الآن',
+              'سيارات خارج الفرع الآن',
               'حسابك غير مرتبط بأي فرع بعد — تقرير الصباح يظهر هنا',
               'WhatsApp Business API',
               'sheetHead("صباح-"']:
@@ -1572,11 +1572,11 @@ console.log(JSON.stringify({
   bookingsToday: bk.includes("عميل") && bk.includes("10:00") && bk.includes("حجز قائم"),
   carsOutOverdue: cars.includes("متأخرة عن الرجوع المتوقع") && cars.includes("أ ب ج 123"),
   shareWa: share.includes("https://wa.me/?text=") && share.includes("morning-copy"),
-  carriedServerList: carriedHtml.includes("حركات مرحّلة بره") && carriedHtml.includes("المطار") && carriedHtml.includes("متأخرة أكثر من 12 ساعة"),
+  carriedServerList: carriedHtml.includes("حركات مرحّلة خارج الفرع") && carriedHtml.includes("المطار") && carriedHtml.includes("متأخرة أكثر من 12 ساعة"),
   carriedDeniedEmpty: carriedDenied === "",
   carriedAbsentSafe: carriedAbsent === "",
-  shareCarried: share.includes("حركات مرحّلة بره (1)"),
-  printCarried: print.includes("مرحّلة بره — أ ب ج 123"),
+  shareCarried: share.includes("حركات مرحّلة خارج الفرع (1)"),
+  printCarried: print.includes("مرحّلة خارج الفرع — أ ب ج 123"),
   printLogo: print.includes("صباح-2026-12-08") && print.includes("assets/logo.svg") && print.includes("تقرير الصباح")
 }));
 '''
@@ -1672,7 +1672,7 @@ for token in ['function maintenanceDueStatus',
               "$kmStatus = 'unknown';",
               "$dayStatus = 'unknown';",
               'if ($remainingDays < 0) { $status = \'overdue\'; }',
-              'لازم تحدد فترة للبند',
+              'يجب تحديد فترة للبند',
               'تاريخ آخر مرة لا يمكن أن يكون في المستقبل',
               'تاريخ الصيانة لا يمكن أن يكون في المستقبل',
               'بند جدول الصيانة غير موجود لهذه السيارة أو موقوف',
@@ -1861,7 +1861,7 @@ for token in ['function carFileKindAr',
               'car_file_view:1',
               'تاريخ المخالفة لا يمكن أن يكون في المستقبل',
               'تاريخ تعبئة الوقود لا يمكن أن يكون في المستقبل',
-              'حقل «اللترات» مطلوب ولازم يكون أكبر من صفر',
+              'حقل «اللترات» مطلوب ويجب أن يكون أكبر من صفر',
               'إدارة ملف السيارة بصلاحية إدارة السيارات أو إدارة الصيانة فقط']:
     check(token in api, f'api.php car file: {token}')
 shape_att = api.split('function shapeCarAttachment($r)', 1)[-1] \
@@ -2251,8 +2251,8 @@ for token in ['CREATE TABLE IF NOT EXISTS rating_links',
     check(token in schema, f'schema ratings: {token}')
 sup_seed16 = schema.split("WHERE r.code = 'supervisor'")[0] \
     .rsplit('INSERT IGNORE INTO role_permissions', 1)[-1]
-check("'ratings.view'" in sup_seed16 and "'ratings.manage'" in sup_seed16,
-      'supervisor seed has ratings view+manage (branch-scoped)')
+check("'ratings.view'" in sup_seed16 and "'ratings.manage'" not in sup_seed16,
+      'supervisor seed ratings view only (manage owner-granted)')
 maint_seed16 = schema.split("WHERE r.code = 'maintenance'")[0] \
     .rsplit('INSERT IGNORE INTO role_permissions', 1)[-1]
 check("'ratings.view'" not in maint_seed16
@@ -2646,12 +2646,12 @@ for token in ['function ensureV18Schema()',
               "['returned', 'outside']",
               'إنهاء عند العميل',
               'الطلب المتسلسل يكون بعد حركة منتهية عند العميل فقط',
-              'الطلب المجاني لازم يتسجل المستفيد منه',
+              'الطلب المجاني يجب تسجيل المستفيد منه',
               'close_immediately',
               'مجموع بنود الدفع',
               'الدفع غير النقدي بالجنيه فقط',
               'كود الكازينو مطلوب لبند دفع الكازينو',
-              'تعديل بعد تقفيل الوردية — فرق عهدة: ',
+              'تعديل بعد إغلاق الوردية — فرق عهدة: ',
               'لا يمكن تعديل التحصيل — يوجد مستحق',
               'ترحيل حركة مفتوحة',
               'paidTripClause(',
@@ -2936,7 +2936,7 @@ check('<label>التحصيل</label>' in html and 'السعر المتفق عل�
       'movement price field labelled التحصيل')
 
 # 14) km_in strictly greater than km_out for paid trips; no silent prefill
-check("كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج" in api
+check("كيلومتر الدخول يجب أن يكون أكبر من كيلومتر الخروج" in api
       and "$tripType === 'paid' && $kmIn <=" in api,
       'server rejects km_in <= km_out on paid close')
 check('id="cmKmIn" min="0" step="any" placeholder="اكتب عداد الدخول" value=""' in html
@@ -2970,15 +2970,15 @@ check('sh.receiverId === S.account);' in html.split('visibleShifts')[1][:200]
       'shifts receiver visible, badge, date max, counted empty + live diff')
 check('step="any" required' in html.split('mvKmOut')[1][:80]
       and 'يوميات سياحة معروضة' in html and '_sortedShifts.find(s => s.status === "open")' in html
-      and 'كيلومتر الخروج مطلوب ولازم يكون أكبر من صفر' in html,
+      and 'كيلومتر الخروج مطلوب ويجب أن يكون أكبر من صفر' in html,
       'manifest step any, footer totals, latest-open default, kmOut required')
 check('const useServer = false' in html and 'مسح الفلاتر' in html
       and '<th>الحالة</th>' in html.split('RENDER.tourism')[1].split('nextReceipt')[0],
       'tourism totals from displayed rows + status column + clear filters')
 check('فُتح رابط واتساب للسائق' in html and 'normDigits($("#bkPhone")' in html,
       'bookings dispatched label + phone normalization')
-check('بره عند العميل' in html and "last_end_state" in api
-      and 'disabled title="السيارة في حركة مفتوحة">أوردر جديد من بره' not in html.split('RENDER.fleet')[1].split('RENDER.revenue')[0]
+check('لدى العميل' in html and "last_end_state" in api
+      and 'disabled title="السيارة في حركة مفتوحة">طلب جديد من موقع العميل' not in html.split('RENDER.fleet')[1].split('RENDER.revenue')[0]
       and 'مشاركة موقعك الحالي الآن؟' in html,
       'fleet outside not available, dead button removed, share confirm')
 check('m.commissionAmount != null' in html and 'shiftExpenses(sh); /* كل صفوف المصروفات' in html
@@ -3011,8 +3011,8 @@ check('بدل جداول فارغة متكررة' in html and 'دليل الأل
 check('«حتى الآن»' in html and html.count('data-act="morning-print"') == 1
       and 'b.type === "casino" && !b.tripsClosed' in html,
       'morning حتى الآن banner, one print button, casino zero rows excluded')
-check('r.perms.map' in html and 'المشرف لازم يرتبط بفرع واحد على الأقل' in html
-      and 'المشرف لازم يرتبط بفرع واحد على الأقل' in api,
+check('r.perms.map' in html and 'المشرف يجب أن يرتبط بفرع واحد على الأقل' in html
+      and 'المشرف يجب أن يرتبط بفرع واحد على الأقل' in api,
       'users role perms rendered + supervisor zero branches blocked client+server')
 check('آخر 300 قيد' in html and 'myNames.some' not in html
       and 'حالة غير معروفة' in html and 'تفاصيل تقنية (IP / المتصفح)' in html
@@ -3035,6 +3035,26 @@ check(all(w not in html for w in ['لسه','عشان','دلوقتي','مفيش',
 check('deriveShiftFromCheckin' in api and '$h >= 17 || $h < 5' in api
       and 'deriveShiftWindow' in html and 'h >= 17 || h < 5' in html,
       'smart shift from check-in time: 18:00 => evening')
+
+
+# 16) Shift-manager least privilege + formal titles (2026-12-19)
+check('function supervisorRestrictedPermissions' in api
+      and "'receivables.manage', 'settlements.manage', 'ratings.manage', 'reports.view'" in api
+      and 'explicitGrants' in api,
+      'supervisor restricted defaults unless explicit owner grant')
+check('اعتماد الحضور متاح للمالك فقط' in api
+      and "hasPerm($user, 'attendance.manage')" in api,
+      'attendance approval owner/manage only, not branch supervisor')
+check("'movements.correct_km'," in api.split('$postActions')[1].split('];')[0],
+      'movements.correct_km in POST whitelist')
+check("'outside' => $outsideCount" in api and "'totalActive' => $totalActive" in api
+      and 'c.isActive && c.baseStatus' in html,
+      'fleet summary outside/totalActive; KPI active cars only')
+check('title: "السائقون والتسويات"' in html and 'title: "السيارات والصيانة"' in html
+      and 'title: "الحركات اليومية"' in html and 'السواقين' not in html
+      and 'العربيات' not in html and 'مانيفستو' not in html,
+      'formal nav titles, no colloquial سواقين/عربيات/مانيفستو')
+
 
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)

@@ -436,7 +436,7 @@
           <div class="top-actions">
             <div class="clock-chip"><span class="live"></span><span id="clock" class="num">--:--</span><span>·</span><span id="todayDate"></span></div>
             <div class="user-chip"><span id="hdrUserName">—</span>
-              <button class="btn btn-ghost btn-sm" id="changePassBtn" type="button">كلمة السر</button>
+              <button class="btn btn-ghost btn-sm" id="changePassBtn" type="button">كلمة المرور</button>
               <button class="btn btn-ghost btn-sm" id="logoutBtn" type="button">تسجيل الخروج</button>
             </div>
             <button class="icon-btn" id="bellBtn" aria-label="التنبيهات">
@@ -465,20 +465,20 @@
         <div class="login-qr-note" id="loginQrNote"></div>
         <div class="login-err" id="loginErr"></div>
         <div class="field"><label>اسم المستخدم</label><input id="loginUser" dir="ltr" autocomplete="username" required /></div>
-        <div class="field"><label>كلمة السر</label><input id="loginPass" type="password" dir="ltr" autocomplete="current-password" required /></div>
+        <div class="field"><label>كلمة المرور</label><input id="loginPass" type="password" dir="ltr" autocomplete="current-password" required /></div>
         <button class="btn btn-gold" type="submit" style="width:100%;justify-content:center" id="loginBtn">دخول</button>
       </form>
     </div>
     <div class="login-overlay" id="changePassOverlay">
       <form class="login-card" id="changePassForm">
         <picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-white.svg" /><img class="login-logo login-logo-sm" src="assets/logo.svg" alt="Travitell Egypt" width="210" height="111" /></picture>
-        <h2>تغيير كلمة السر</h2>
-        <div class="sub" id="changePassSub">أدخل كلمة السر الحالية والجديدة</div>
+        <h2>تغيير كلمة المرور</h2>
+        <div class="sub" id="changePassSub">أدخل كلمة المرور الحالية والجديدة</div>
         <div class="login-err" id="changePassErr"></div>
-        <div class="field"><label>كلمة السر الحالية</label><input id="cpCurrent" type="password" dir="ltr" autocomplete="current-password" required /></div>
-        <div class="field"><label>كلمة السر الجديدة (8 أحرف على الأقل)</label><input id="cpNew" type="password" dir="ltr" autocomplete="new-password" required /></div>
+        <div class="field"><label>كلمة المرور الحالية</label><input id="cpCurrent" type="password" dir="ltr" autocomplete="current-password" required /></div>
+        <div class="field"><label>كلمة المرور الجديدة (8 أحرف على الأقل)</label><input id="cpNew" type="password" dir="ltr" autocomplete="new-password" required /></div>
         <div class="field"><label>تأكيد الجديدة</label><input id="cpConfirm" type="password" dir="ltr" autocomplete="new-password" required /></div>
-        <button class="btn btn-gold" type="submit" style="width:100%;justify-content:center">حفظ كلمة السر الجديدة</button>
+        <button class="btn btn-gold" type="submit" style="width:100%;justify-content:center">حفظ كلمة المرور الجديدة</button>
         <button class="btn btn-ghost" type="button" id="cpCancel" style="width:100%;justify-content:center;margin-top:8px">إلغاء</button>
       </form>
     </div>
@@ -587,7 +587,7 @@
           } else {
             note.textContent = "فتحت رابط QR لـ" +
               (pendingQrTarget.kind === "car" ? "سيارة" : "سائق") +
-              " — سجّل دخولك وهيتفتح سجلّه مباشرة بعد الدخول.";
+              " — سجّل دخولك وسيُفتح سجلّه مباشرة بعد الدخول.";
           }
           note.style.display = "block";
         }
@@ -712,10 +712,10 @@
           const first = PAGES.find(canSee);
           goto(S.role === "maintenance" ? "cars" : (first ? first.id : "overview"));
           if (ME.mustChangePassword) {
-            $("#changePassSub").textContent = "لازم تغيّر كلمة السر المؤقتة قبل ما تكمل شغل";
+            $("#changePassSub").textContent = "يجب تغيّر كلمة المرور المؤقتة قبل أن تكمل شغل";
             $("#cpCancel").style.display = "none";
             $("#changePassOverlay").classList.add("open");
-            /* هدف QR المعلّق يستنى تغيير كلمة السر الإجباري الأول */
+            /* هدف QR المعلّق يستنى تغيير كلمة المرور الإجباري الأول */
           } else if (typeof consumeQrDeepLink === "function") {
             consumeQrDeepLink();
           }
@@ -744,7 +744,7 @@
           CSRF = ""; ME = null; location.reload();
         });
         $("#changePassBtn").addEventListener("click", () => {
-          $("#changePassSub").textContent = "أدخل كلمة السر الحالية والجديدة";
+          $("#changePassSub").textContent = "أدخل كلمة المرور الحالية والجديدة";
           $("#cpCancel").style.display = "";
           $("#changePassOverlay").classList.add("open");
         });
@@ -753,13 +753,13 @@
           e.preventDefault();
           const err = $("#changePassErr");
           const fail = m => { err.textContent = m; err.style.display = "block"; };
-          if ($("#cpNew").value.length < 8) return fail("كلمة السر الجديدة لازم تكون 8 أحرف على الأقل");
+          if ($("#cpNew").value.length < 8) return fail("كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل");
           if ($("#cpNew").value !== $("#cpConfirm").value) return fail("تأكيد كلمة المرور غير مطابق");
           try {
             await api("auth.change_password", { current_password: $("#cpCurrent").value, new_password: $("#cpNew").value });
             $("#changePassOverlay").classList.remove("open");
             $("#cpCurrent").value = $("#cpNew").value = $("#cpConfirm").value = "";
-            toast("اتغيّرت كلمة السر بنجاح");
+            toast("اتغيّرت كلمة المرور بنجاح");
             await reloadState();
             if (typeof consumeQrDeepLink === "function") consumeQrDeepLink();
           } catch (ex) { fail(ex.message); }
@@ -806,7 +806,7 @@
       const supervisorsAll = () => S.users.filter(u => u.role === "supervisor");
       function scopeText(u) {
         if (u.role === "owner") return "كل الفروع";
-        if (u.role === "maintenance") return "قسم العربيات والصيانة فقط";
+        if (u.role === "maintenance") return "قسم السيارات والصيانة فقط";
         const names = (u.branchIds || []).map(id => { const b = branchById(id); return b && !b.missing ? b.name : ""; }).filter(Boolean);
         return names.length ? names.join(" · ") : "غير مرتبط بفرع بعد";
       }
@@ -820,7 +820,7 @@
       }
       /* وردياتي: للمالك الكل — للمشرف وردياته هو فقط (باسمه) */
       const isMyShift = sh => !!sh && !sh.missing && (S.role === "owner" || sh.supervisorId === S.account);
-      const canManageShift = sh => isMyShift(sh); // إضافة حركات / إقفال / تقفيل / تعديل عمولات ومصروفات
+      const canManageShift = sh => isMyShift(sh); // إضافة حركات / إقفال / إغلاق / تعديل عمولات ومصروفات
       const visibleShifts = () => S.role === "owner" ? S.shifts.slice() : S.shifts.filter(sh => sh.supervisorId === S.account || sh.receiverId === S.account);
       /* فرع كشف المستحق (ميزة 10): الكازينو يُنسب لفرع الكازينو صاحب
          الكود، وإضافة على الغرفة لفرع الفندق — الخادم يحسبه في
@@ -858,7 +858,7 @@
           .filter(m => (m.currency || "EGP") === "EGP")
           .reduce((a, m) => a + (Number(m.price) || 0), 0);
       }
-      /* عمولة حركة واحدة: 5% عموماً و10% لأوردرات الكازينو — بعملة الحركة */
+      /* عمولة حركة واحدة: 5% عموماً و10% لطلبات الكازينو — بعملة الحركة */
       /* العمولة المخزنة على الحركة (commission_amount) هي الحقيقة — لا إعادة حساب
          بسعر الكازينو الكلي ولا بنسب اليوم؛ إعادة الحساب فقط لقيود قديمة بلا قيمة مخزنة */
       const moveCommission = m => (m.commissionAmount != null && isFinite(Number(m.commissionAmount)))
@@ -878,7 +878,7 @@
         });
         return out;
       }
-      /* رصيد العهدة المرحّل للوردية المقفلة = المتوقع عند التقفيل حتى لو
+      /* رصيد العهدة المرحّل للوردية المقفلة = المتوقع عند الإغلاق حتى لو
          بالسالب (المصروفات ماشية مع العهدة وتترحّل للوردية التالية).
          الخادم يبعته custodyOut/balance؛ المعدود نقدية فعلية فقط. */
       function shiftCustodyOut(shift) {
@@ -890,7 +890,7 @@
         if (!shift.counted) return null;
         const now = shiftCustodyNow(shift), d = {};
         /* الفرق ضد max(المتوقع, صفر): معدود صفر ومتوقع ‎-130 = فرق صفر،
-           والسالب يترحّل كرصيد مش زيادة وهمية */
+           والسالب يترحّل كرصيد ليس زيادة وهمية */
         CURS.forEach(cur => { d[cur] = Math.round((shift.counted[cur] - Math.max(now[cur], 0)) * 100) / 100; });
         return d;
       }
@@ -936,7 +936,7 @@
         if (car.baseStatus === "maintenance") return { key: "maintenance", lbl: "في الصيانة", cls: "amber" };
         const info = carOutInfo(car);
         if (info.open) return { key: "out", lbl: "في رحلة الآن", cls: "blue" };
-        if (info.isOut) return { key: "out", lbl: "بره" + (info.lastLocation ? " — آخر موقع: " + info.lastLocation : ""), cls: "red" };
+        if (info.isOut) return { key: "out", lbl: "خارج الفرع" + (info.lastLocation ? " — آخر موقع: " + info.lastLocation : ""), cls: "red" };
         return { key: "available", lbl: "متاحة", cls: "green" };
       }
       function lastKmIn(carId, beforeMoveId) {
@@ -1051,10 +1051,10 @@
       }
       function ageOutText(m) {
         const h = hoursOutOf(m);
-        if (h == null) return "بره";
-        if (h < 1) return "بره من أقل من ساعة";
+        if (h == null) return "خارج الفرع";
+        if (h < 1) return "خارج الفرع منذ أقل من ساعة";
         const shown = h >= 10 ? Math.round(h) : Math.round(h * 10) / 10;
-        return "بره من " + fmt(shown) + " ساعة";
+        return "خارج الفرع منذ " + fmt(shown) + " ساعة";
       }
       function isCarriedMove(m) {
         if (!m || m.status === "cancelled") return false;
@@ -1136,12 +1136,12 @@
         if (tripTypeOf(m) === "tourism") b.push('<span class="pill blue">يومية سياحة</span>');
         const seq = chainSeqOf(m);
         if (isChainedMove(m) && seq > 1)
-          b.push('<span class="pill blue">أوردر تالي ' + arDigits(seq) + "</span>");
+          b.push('<span class="pill blue">طلب تالي ' + arDigits(seq) + "</span>");
         else if (isChainedMove(m))
           b.push('<span class="pill blue">بداية سلسلة</span>');
         if (moveIsOutside(m)) {
           const loc = lastLocationOfMove(m);
-          b.push('<span class="pill red">بره' + (loc ? " — آخر موقع: " + esc(loc) : "") + "</span>");
+          b.push('<span class="pill red">خارج الفرع' + (loc ? " — آخر موقع: " + esc(loc) : "") + "</span>");
         }
         if (m.carriedFromShiftId != null) {
           const overdue = isCarriedMove(m) && isOverdueMove(m);
@@ -1168,7 +1168,7 @@
           if (i > 1) dots += "<b></b>";
           dots += '<i class="' + (i === seq ? "on" : "") + '"></i>';
         }
-        return '<div class="chain-track" aria-label="سلسلة أوردرات ' +
+        return '<div class="chain-track" aria-label="سلسلة طلبات ' +
           arDigits(seq) + " من " + arDigits(total) + '">' + dots +
           '<span style="font-size:11px;font-weight:800;color:var(--blue)">' +
           arDigits(seq) + "/" + arDigits(total) + "</span></div>";
@@ -1244,7 +1244,7 @@
           const btn = saveBtn();
           if (btn) {
             btn.disabled = !ok;
-            btn.title = ok ? "" : "مجموع الدفع لازم يساوي السعر";
+            btn.title = ok ? "" : "مجموع الدفع يجب يساوي السعر";
           }
           if (errEl && ok) errEl.textContent = "";
           return ok;
@@ -1322,13 +1322,13 @@
               return null;
             };
             if (price === 0) {
-              return lines.every(p => !(Number(p.amount) > 0)) ? [] : fail("المجموع لازم يساوي السعر (0)");
+              return lines.every(p => !(Number(p.amount) > 0)) ? [] : fail("المجموع يجب يساوي السعر (0)");
             }
             const out = [];
             for (const p of lines) {
               const amt = Number(p.amount);
               if (!(amt > 0)) return fail("أدخل مبلغاً أكبر من صفر في كل سطر دفع");
-              if (p.method === "casino" && !p.casino_code) return fail("لازم تحدد فرع الكازينو");
+              if (p.method === "casino" && !p.casino_code) return fail("يجب تحديد فرع الكازينو");
               out.push({ method: p.method,
                 currency: p.method === "cash" ? (p.currency || "EGP") : "EGP",
                 amount: Math.round(amt * 100) / 100,
@@ -1336,7 +1336,7 @@
             }
             if (!out.length) return fail("أضف سطر دفع واحداً على الأقل");
             if (Math.abs(sum() - price) > 0.01) {
-              return fail("مجموع سطور الدفع (" + fmt(sum()) + ") لازم يساوي السعر (" + fmt(price) + ")");
+              return fail("مجموع سطور الدفع (" + fmt(sum()) + ") يجب يساوي السعر (" + fmt(price) + ")");
             }
             return out;
           }
@@ -1393,15 +1393,15 @@
           "كم الخروج " + fmt(m.kmOut) + " · كم الدخول الحالي " + (m.kmIn != null ? fmt(m.kmIn) : "—")) +
           '<form id="ckForm"><div class="modal-b"><div class="form-grid">' +
           '<div class="field"><label>كيلومتر الدخول الصحيح</label><input type="number" id="ckKmIn" min="0" step="any" placeholder="اكتب العداد الصحيح" /><span class="hint" id="ckHint"></span><span class="err"></span></div>' +
-          '<div class="field full"><label>سبب التصحيح (إجباري)</label><input id="ckReason" placeholder="مثال: اتكتب غلط وقت التقفيل" /><span class="err"></span></div>' +
+          '<div class="field full"><label>سبب التصحيح (إجباري)</label><input id="ckReason" placeholder="مثال: اتكتب غلط وقت الإغلاق" /><span class="err"></span></div>' +
           '</div></div><div class="modal-f"><button type="submit" class="btn btn-blue">حفظ التصحيح</button>' +
           '<button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>');
         const inp = $("#ckKmIn");
         inp.oninput = () => { const v = Number(inp.value);
-          $("#ckHint").textContent = inp.value === "" ? "" : v > m.kmOut ? "كم الرحلة = " + fmt(v - m.kmOut) + " كم" : "لازم يكون أكبر من كم الخروج"; };
+          $("#ckHint").textContent = inp.value === "" ? "" : v > m.kmOut ? "كم الرحلة = " + fmt(v - m.kmOut) + " كم" : "يجب أن يكون أكبر من كم الخروج"; };
         $("#ckForm").onsubmit = async e => { e.preventDefault(); clearErrs(e.target);
           const v = Number(inp.value), reason = $("#ckReason").value.trim();
-          if (!(v > m.kmOut)) return fieldErr(inp, "كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج (" + fmt(m.kmOut) + ")");
+          if (!(v > m.kmOut)) return fieldErr(inp, "كيلومتر الدخول يجب أن يكون أكبر من كيلومتر الخروج (" + fmt(m.kmOut) + ")");
           if (!reason) return fieldErr($("#ckReason"), "سبب التصحيح إجباري");
           try { await api("movements.correct_km", { movement_id: m.id, km_in: v, reason: reason });
             await reloadState(); toast("اتصحح العداد"); closeModal(); refresh();
@@ -1641,7 +1641,7 @@ function editCollectionModal(moveId) {
             A.push({ sev: "amber", bid: null, scopedServerSide: true,
               t: "جهاز جديد بانتظار الاعتماد — " + d.userName,
               d: "الموظف دخل من جهاز جديد" + (d.deviceLabel ? " (" + d.deviceLabel + ")" : "") +
-                 " — الدخول والحضور مسموحان مؤقتاً لحد ما تعتمد الجهاز أو تحظره من صفحة سجل التعديلات والتنبيهات",
+                 " — الدخول والحضور مسموحان مؤقتاً حتى تعتمد الجهاز أو تحظره من صفحة سجل التعديلات والتنبيهات",
               when: d.firstSeenAt ? d.firstSeenAt.slice(0, 16) : "" });
           });
         }
@@ -1837,18 +1837,18 @@ function editCollectionModal(moveId) {
       const PAGES = [
         { id: "overview", title: "نظرة عامة", group: "القائمة الرئيسية", roles: ["owner", "supervisor"] },
         { id: "shifts", title: "الورديات", group: "القائمة الرئيسية", roles: ["owner", "supervisor"], badge: () => { const n = visibleShifts().filter(s => s.status === "open").length; return n ? { t: n + " مفتوحة", gold: true } : null; } },
-        { id: "manifest", title: "الحركات — المانيفستو", group: "القائمة الرئيسية", roles: ["owner", "supervisor"] },
+        { id: "manifest", title: "الحركات اليومية", group: "القائمة الرئيسية", roles: ["owner", "supervisor"] },
         { id: "tourism", title: "يوميات السياحة", group: "القائمة الرئيسية", roles: ["owner", "supervisor"] },
         { id: "bookings", title: "الحجوزات", group: "القائمة الرئيسية", roles: ["owner", "supervisor"], perm: "bookings.view", badge: () => { const n = (S.bookings || []).filter(b => b.pickupDate === TODAY && (b.status === "new" || b.status === "confirmed")).length; return n ? { t: n + " اليوم", gold: true } : null; } },
-        { id: "fleet", title: "الأسطول الآن", group: "القائمة الرئيسية", roles: ["owner", "supervisor"], perm: "fleet.view", badge: () => { const n = S.fleet && S.fleet.summary ? S.fleet.summary.out : 0; return n ? { t: n + " بره", gold: true } : null; } },
+        { id: "fleet", title: "الأسطول", group: "القائمة الرئيسية", roles: ["owner", "supervisor"], perm: "fleet.view", badge: () => { const n = S.fleet && S.fleet.summary ? S.fleet.summary.out : 0; return n ? { t: n + " خارج الفرع", gold: true } : null; } },
         { id: "revenue", title: "كشف الإيراد", group: "القائمة الرئيسية", roles: ["owner", "supervisor"] },
-        { id: "custody", title: "العهدة والخزنة", group: "القائمة الرئيسية", roles: ["owner", "supervisor"] },
+        { id: "custody", title: "العهدة", group: "القائمة الرئيسية", roles: ["owner", "supervisor"] },
         { id: "receivables", title: "المستحقات", group: "القائمة الرئيسية", roles: ["owner", "supervisor"], perm: "receivables.view", badge: () => { const n = S.receivables.filter(r => recvRemaining(r) > 0 && recvAgeDays(r) > 30).length; return n ? { t: n + " متأخرة" } : null; } },
         { id: "attendance", title: "الحضور والانصراف", group: "القائمة الرئيسية", roles: ["owner", "supervisor", "maintenance"], perm: "attendance.view" },
-        { id: "drivers", title: "السواقين والتسويات", group: "الإدارة", roles: ["owner", "supervisor"] },
+        { id: "drivers", title: "السائقون والتسويات", group: "الإدارة", roles: ["owner", "supervisor"] },
         { id: "ratings", title: "تقييمات العملاء", group: "الإدارة", roles: ["owner", "supervisor"], perm: "ratings.view", badge: () => { const n = isOwner() ? (S.lowRatingAlerts || []).length : 0; return n ? { t: n + " منخفض" } : null; } },
-        { id: "cars", title: "العربيات والصيانة", group: "الإدارة", roles: ["owner", "supervisor", "maintenance"] },
-        { id: "branches", title: "إدارة الفروع", group: "الإدارة", roles: ["owner", "supervisor"] },
+        { id: "cars", title: "السيارات والصيانة", group: "الإدارة", roles: ["owner", "supervisor", "maintenance"] },
+        { id: "branches", title: "الفروع", group: "الإدارة", roles: ["owner", "supervisor"] },
         { id: "reports", title: "التقارير", group: "الإدارة", roles: ["owner", "supervisor"], perm: "reports.view" },
         { id: "profitability", title: "الربحية", group: "الإدارة", roles: ["owner", "supervisor"], perm: "reports.view" },
         { id: "demand", title: "توقع الطلب", group: "الإدارة", roles: ["owner", "supervisor"], perm: "reports.view" },
@@ -2009,7 +2009,7 @@ function editCollectionModal(moveId) {
         const dueTotal = myRecvs.filter(r => recvRemaining(r) > 0).reduce((a, r) => a + recvRemaining(r), 0);
         const dueOver = myRecvs.filter(r => recvRemaining(r) > 0 && recvAgeDays(r) > 30).reduce((a, r) => a + recvRemaining(r), 0);
         const alerts = scopedAlerts();
-        const fleetCars = S.cars.filter(c => c.baseStatus !== "maintenance");
+        const fleetCars = S.cars.filter(c => c.isActive && c.baseStatus !== "maintenance");
         const outsideCars = fleetCars.filter(c => { const i = carOutInfo(c); return i.isOut && !i.open; }).length;
         const mixRows = [["نقدي", pay.cash, "#f59e0b"], ["فيزا", pay.visa, "#5b8cff"], ["ائتمان كازينو", pay.casino, "#e879c6"], ["إضافة على الغرفة", pay.room + pay.hotel, "#14b8a6"]]
           .map(([l, v, c]) => '<div><div class="mix-row"><span>' + l + '</span><span class="num">' + money(v) + '</span></div><div class="mix-bar"><i style="width:' + (rev ? Math.round(v / rev * 100) : 0) + '%;background:' + c + '"></i></div></div>').join("");
@@ -2032,7 +2032,7 @@ function editCollectionModal(moveId) {
             (isRoomOnly(b) ? '<div style="font-size:12px;font-weight:800;color:var(--amber)">إضافة على الغرفة فقط</div>' : "") +
             '<div class="branch-stats"><div class="bs"><div class="v num">' + fmt(bRev) + '</div><div class="t">إيراد اليوم · ج.م</div></div>' +
             '<div class="bs"><div class="v num">' + fmt(bExp) + '</div><div class="t">مصروفات · ج.م</div></div>' +
-            '<div class="bs"><div class="v num">' + bOut + " / " + bCars + '</div><div class="t">بره / سيارات الفرع</div></div></div>' +
+            '<div class="bs"><div class="v num">' + bOut + " / " + bCars + '</div><div class="t">خارج الفرع / سيارات الفرع</div></div></div>' +
             '<div><div class="target-row"><span>هدف اليوم: <b class="num">' + fmt(b.target) + ' ج.م</b></span><span><b>' + pct + '%</b> · ' + bTrips + ' رحلة مكتملة</span></div>' +
             '<div class="tbar" style="margin-top:7px"><i style="width:' + pct + '%"></i></div></div></article>';
         }).join("");
@@ -2070,7 +2070,7 @@ function editCollectionModal(moveId) {
         const carried = carriedMoves();
         const carriedCard = carried.length
           ? '<div class="card" style="margin-top:16px;border:1px solid color-mix(in srgb,var(--red) 45%,transparent)">' +
-            '<div class="card-h"><h3>حركات مرحّلة بره</h3>' +
+            '<div class="card-h"><h3>حركات مرحّلة خارج الفرع</h3>' +
             '<span class="pill red">' + carried.length + "</span>" +
             (carried.some(m => isOverdueMove(m))
               ? '<span class="pill red">متأخرة أكثر من 12 ساعة: ' +
@@ -2089,13 +2089,13 @@ function editCollectionModal(moveId) {
                 esc(ageOutText(m)) + (overdue ? " · متأخرة" : "") + "</span></div>" +
                 '<div class="ad">' + esc(br ? br.name : "") +
                 (lastLocationOfMove(m) ? " · آخر موقع: " + esc(lastLocationOfMove(m)) : "") +
-                (isChainedMove(m) ? " · أوردر تالي " + arDigits(chainSeqOf(m)) : "") +
+                (isChainedMove(m) ? " · طلب تالي " + arDigits(chainSeqOf(m)) : "") +
                 "</div></div>" +
                 (sh ? '<button class="mini-btn" data-act="goto-manifest" data-id="' +
-                  sh.id + '">المانيفستو</button>' : "") +
+                  sh.id + '">بيان الحركات</button>' : "") +
                 (moveIsOutside(m)
                   ? '<button class="mini-btn" data-act="chain-move" data-id="' + m.id +
-                    '">أوردر جديد من بره</button>' : "") +
+                    '">طلب جديد من موقع العميل</button>' : "") +
                 "</div>";
             }).join("") + "</div>"
           : "";
@@ -2119,11 +2119,11 @@ function editCollectionModal(moveId) {
           '<div class="kpis">' +
             '<div class="kpi"><span class="ic-wrap" style="background:var(--green-bg);color:var(--green)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17l5-6 4 3 7-9"/><path d="M15 5h5v5"/></svg></span><div><div class="t">عمولات ومصروفات اليوم</div><div class="v num">' + fmt(comm + exp) + ' <small>ج.م</small></div><div class="d up">عمولات ' + fmt(comm) + ' · مصروفات ' + fmt(exp) + ' · الصافي في الأعلى</div></div></div>' +
             '<div class="kpi"><span class="ic-wrap" style="background:#e7efff;color:#1559bd"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h11l-3-3M17 16H6l3 3"/></svg></span><div><div class="t">رحلات مكتملة اليوم</div><div class="v num">' + closedToday + ' <small>رحلة</small></div><div class="d up">و' + open.length + ' رحلات جارية الآن</div></div></div>' +
-            '<div class="kpi"><span class="ic-wrap" style="background:var(--amber-bg);color:var(--amber)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16 6.6 9.5A2 2 0 0 1 8.5 8h7a2 2 0 0 1 1.9 1.5L19 16M5 16h14M5 16v4h2.5v-4M16.5 20H19v-4"/></svg></span><div><div class="t">سيارات بره الآن</div><div class="v num">' + open.length + ' <small>من أسطول ' + fleetCars.length + ' سيارات</small></div><div class="d" style="color:var(--amber)">' + Math.max(0, fleetCars.length - open.length - outsideCars) + ' متاحة الآن' + (outsideCars ? ' · ' + outsideCars + ' بره عند العميل' : '') + '</div></div></div>' +
+            '<div class="kpi"><span class="ic-wrap" style="background:var(--amber-bg);color:var(--amber)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16 6.6 9.5A2 2 0 0 1 8.5 8h7a2 2 0 0 1 1.9 1.5L19 16M5 16h14M5 16v4h2.5v-4M16.5 20H19v-4"/></svg></span><div><div class="t">سيارات خارج الفرع الآن</div><div class="v num">' + open.length + ' <small>من أسطول ' + fleetCars.length + ' سيارات</small></div><div class="d" style="color:var(--amber)">' + Math.max(0, fleetCars.length - open.length - outsideCars) + ' متاحة الآن' + (outsideCars ? ' · ' + outsideCars + ' لدى العميل' : '') + '</div></div></div>' +
             '<div class="kpi"><span class="ic-wrap" style="background:var(--red-bg);color:var(--red)"><svg class="ic lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span><div><div class="t">مستحقات غير محصّلة</div><div class="v num">' + fmt(dueTotal) + ' <small>ج.م</small></div><div class="d down">منها ' + fmt(dueOver) + ' متأخرة أكثر من 30 يوماً</div></div></div>' +
           "</div>" +
           carriedCard +
-          (isOwner() ? '<div class="card" style="margin-top:16px"><div class="card-h"><h3>إعدادات العمولة</h3><span class="sp"></span></div><div style="padding:4px 18px 18px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end"><div class="field" style="min-width:180px"><label>عمولة السائق العامة (%)</label><input type="number" id="setCommN" min="0" step="any" value="' + S.settings.commNormal + '" /></div><div class="field" style="min-width:180px"><label>عمولة أوردرات الكازينو (%)</label><input type="number" id="setCommC" min="0" step="any" value="' + S.settings.commCasino + '" /></div><div class="field" style="min-width:200px"><label>الحد الأدنى لسعر الرحلة (ج.م) — 0 = إيقاف</label><input type="number" id="setTripMinPrice" min="0" step="any" value="' + (S.settings.tripFlagMinPrice || 0) + '" /></div><div class="field" style="min-width:200px"><label>أقصى سرعة متوسطة (كم/ساعة) — 0 = إيقاف</label><input type="number" id="setTripMaxSpeed" min="0" max="400" step="any" value="' + (S.settings.tripFlagMaxSpeed == null ? 140 : S.settings.tripFlagMaxSpeed) + '" /></div>' +
+          (isOwner() ? '<div class="card" style="margin-top:16px"><div class="card-h"><h3>إعدادات العمولة</h3><span class="sp"></span></div><div style="padding:4px 18px 18px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end"><div class="field" style="min-width:180px"><label>عمولة السائق العامة (%)</label><input type="number" id="setCommN" min="0" step="any" value="' + S.settings.commNormal + '" /></div><div class="field" style="min-width:180px"><label>عمولة طلبات الكازينو (%)</label><input type="number" id="setCommC" min="0" step="any" value="' + S.settings.commCasino + '" /></div><div class="field" style="min-width:200px"><label>الحد الأدنى لسعر الرحلة (ج.م) — 0 = إيقاف</label><input type="number" id="setTripMinPrice" min="0" step="any" value="' + (S.settings.tripFlagMinPrice || 0) + '" /></div><div class="field" style="min-width:200px"><label>أقصى سرعة متوسطة (كم/ساعة) — 0 = إيقاف</label><input type="number" id="setTripMaxSpeed" min="0" max="400" step="any" value="' + (S.settings.tripFlagMaxSpeed == null ? 140 : S.settings.tripFlagMaxSpeed) + '" /></div>' +
             '<div style="flex-basis:100%;border-top:1px solid var(--border,#ddd);padding-top:12px;margin-top:4px">' +
             '<div style="font-weight:900;margin-bottom:4px">تنبيهات المستحقات</div>' +
             '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">' +
@@ -2136,11 +2136,11 @@ function editCollectionModal(moveId) {
             '<div class="field" style="min-width:220px"><label>تنبيه قبل (كم) — 0 = إيقاف</label><input type="number" id="setMaintWarnKm" min="0" step="any" value="' + (S.settings.maintWarnKm == null ? 500 : S.settings.maintWarnKm) + '" /></div>' +
             '<div class="field" style="min-width:220px"><label>تنبيه قبل (يوم) — 0 = إيقاف</label><input type="number" id="setMaintWarnDays" min="0" max="3650" step="1" value="' + (S.settings.maintWarnDays == null ? 30 : S.settings.maintWarnDays) + '" /></div>' +
             '</div></div>' +
-            '<label style="display:flex;gap:8px;align-items:center;font-weight:800;padding-bottom:10px"><input type="checkbox" id="setShiftClosePhotosReq"' + (S.settings.shiftClosePhotosRequired === false ? "" : " checked") + ' style="width:20px;height:20px" /> صور تقفيل الوردية إجبارية (النقدية المعدودة + كشف الإيراد)</label><button class="btn btn-blue" id="saveCommBtn">حفظ الإعدادات</button></div></div>' : "") +
+            '<label style="display:flex;gap:8px;align-items:center;font-weight:800;padding-bottom:10px"><input type="checkbox" id="setShiftClosePhotosReq"' + (S.settings.shiftClosePhotosRequired === false ? "" : " checked") + ' style="width:20px;height:20px" /> صور إغلاق الوردية إجبارية (النقدية المعدودة + كشف الإيراد)</label><button class="btn btn-blue" id="saveCommBtn">حفظ الإعدادات</button></div></div>' : "") +
           '<div class="sec-head"><h2>' + (S.role === "supervisor" ? "أداء فروعي" : "أداء الفروع") + '</h2><span class="rule"></span><a href="#" data-goto="branches">إدارة الفروع ←</a></div>' +
-          (myBranches().length ? '<div class="grid-3">' + branchCards + "</div>" : '<div class="card">' + emptyHTML(S.role === "supervisor" ? "حسابك غير مرتبط بأي فرع بعد — المدير (المالك) لازم يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات» أولاً" : "لا توجد فروع بعد — أضف أول فرع من صفحة إدارة الفروع لبدء التشغيل") + "</div>") +
+          (myBranches().length ? '<div class="grid-3">' + branchCards + "</div>" : '<div class="card">' + emptyHTML(S.role === "supervisor" ? "حسابك غير مرتبط بأي فرع بعد — المدير (المالك) يجب يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات» أولاً" : "لا توجد فروع بعد — أضف أول فرع من صفحة إدارة الفروع لبدء التشغيل") + "</div>") +
           '<div class="grid-2" style="margin-top:16px">' +
-            '<div class="card"><div class="card-h">' + ICON_CAR + '<h3>الرحلات الجارية الآن</h3><span class="pill green"><span class="dotp"></span> مباشر</span><span class="sp"></span><a href="#" data-goto="manifest" style="font-size:13px;font-weight:800;text-decoration:none">المانيفستو الكامل ←</a></div>' +
+            '<div class="card"><div class="card-h">' + ICON_CAR + '<h3>الرحلات الجارية الآن</h3><span class="pill green"><span class="dotp"></span> مباشر</span><span class="sp"></span><a href="#" data-goto="manifest" style="font-size:13px;font-weight:800;text-decoration:none">بيان الحركات الكامل ←</a></div>' +
             (open.length ? '<div class="tbl-wrap"><table class="live-tbl"><thead><tr><th>السائق</th><th>لوحة السيارة</th><th>الفرع</th><th>بيان الرحلة</th><th>الخروج</th><th>المدة</th><th></th></tr></thead><tbody>' + liveRows + "</tbody></table></div>" : emptyHTML("لا توجد رحلات جارية — كل السيارات بالفروع")) + "</div>" +
             '<div style="display:flex;flex-direction:column;gap:16px">' +
               '<div class="card"><div class="card-h">' + ICON_SAFE + '<h3>العهدة والخزنة — الإجمالي</h3><span class="sp"></span><a href="#" data-goto="custody" style="font-size:13px;font-weight:800;text-decoration:none">التفاصيل ←</a></div>' + custRows + "</div>" +
@@ -2162,7 +2162,7 @@ function editCollectionModal(moveId) {
           const mp = Number($("#setTripMinPrice").value), ms = Number($("#setTripMaxSpeed").value);
           if (!(mp >= 0) || !(ms >= 0 && ms <= 400)) { toast("أدخل حدود كشف الرحلات المشبوهة صحيحة (الحد الأدنى للسعر 0 أو أكثر، والسرعة بين 0 و400)", true); return; }
           const recvAgingDays = Number($("#setRecvAgingDays") ? $("#setRecvAgingDays").value : 0);
-          if (!(recvAgingDays >= 0 && recvAgingDays <= 3650) || Math.floor(recvAgingDays) !== recvAgingDays) { toast("حد تقادم المستحقات لازم يكون عدد أيام صحيحاً بين 0 و3650 (0 = موقوف)", true); return; }
+          if (!(recvAgingDays >= 0 && recvAgingDays <= 3650) || Math.floor(recvAgingDays) !== recvAgingDays) { toast("حد تقادم المستحقات يجب أن يكون عدد أيام صحيحاً بين 0 و3650 (0 = موقوف)", true); return; }
           const recvThresholds = {};
           let recvThresholdOk = true;
           $$(".setRecvThreshold").forEach(el => {
@@ -2170,10 +2170,10 @@ function editCollectionModal(moveId) {
             if (!(v >= 0)) recvThresholdOk = false;
             recvThresholds[el.dataset.branchId] = v;
           });
-          if (!recvThresholdOk) { toast("حد رصيد مستحقات كل فرع لازم يكون صفراً أو أكثر (0 = التنبيه موقوف لهذا الفرع)", true); return; }
+          if (!recvThresholdOk) { toast("حد رصيد مستحقات كل فرع يجب أن يكون صفراً أو أكثر (0 = التنبيه موقوف لهذا الفرع)", true); return; }
           const maintWarnKm = Number($("#setMaintWarnKm") ? $("#setMaintWarnKm").value : 500);
           const maintWarnDays = Number($("#setMaintWarnDays") ? $("#setMaintWarnDays").value : 30);
-          if (!(maintWarnKm >= 0) || !(maintWarnDays >= 0 && maintWarnDays <= 3650) || Math.floor(maintWarnDays) !== maintWarnDays) { toast("نافذة تنبيه الصيانة لازم تكون صفراً أو أكثر (الأيام عدد صحيح حتى 3650 — صفر = إيقاف التنبيه المبكر)", true); return; }
+          if (!(maintWarnKm >= 0) || !(maintWarnDays >= 0 && maintWarnDays <= 3650) || Math.floor(maintWarnDays) !== maintWarnDays) { toast("نافذة تنبيه الصيانة يجب أن تكون صفراً أو أكثر (الأيام عدد صحيح حتى 3650 — صفر = إيقاف التنبيه المبكر)", true); return; }
           await mutate("settings.update", {
             commNormal: n, commCasino: c, tripFlagMinPrice: mp, tripFlagMaxSpeed: ms,
             shiftClosePhotosRequired: $("#setShiftClosePhotosReq") ? $("#setShiftClosePhotosReq").checked : true,
@@ -2187,7 +2187,7 @@ function editCollectionModal(moveId) {
       /* ============ 2) الورديات ============ */
       function custodyLine(c) { return CURS.map(cur => money(c[cur], cur)).join(" + "); }
 
-      /* صور تقفيل الوردية: النقدية المعدودة + كشف الإيراد — تظهر للمالك ومشرف
+      /* صور إغلاق الوردية: النقدية المعدودة + كشف الإيراد — تظهر للمالك ومشرف
          الوردية وحاملي صلاحية عرض العهدة في الفرع فقط (الخادم يفرض نفس القاعدة) */
       const canViewClosePhotos = sh => !!sh && !sh.missing && (isOwner() || sh.supervisorId === S.account ||
         (hasPerm("custody.view") && inMyScope(sh.branchId)));
@@ -2197,8 +2197,8 @@ function editCollectionModal(moveId) {
         const photos = sh.closePhotos || [];
         if (!photos.length) {
           return sh.status === "closed"
-            ? '<div style="color:var(--muted);font-size:12.5px;font-weight:700">لا توجد صور تقفيل مسجلة لهذه الوردية</div>'
-            : '<div style="color:var(--muted);font-size:12.5px;font-weight:700">لا توجد صور تقفيل</div>';
+            ? '<div style="color:var(--muted);font-size:12.5px;font-weight:700">لا توجد صور إغلاق مسجلة لهذه الوردية</div>'
+            : '<div style="color:var(--muted);font-size:12.5px;font-weight:700">لا توجد صور إغلاق</div>';
         }
         return '<div style="display:flex;gap:12px;flex-wrap:wrap">' + photos.map(p =>
           '<figure style="margin:0;text-align:center"><img src="' + p.url + '" alt="' + esc(p.label) +
@@ -2223,8 +2223,8 @@ function editCollectionModal(moveId) {
           img.src = src;
         });
       }
-      /* كاميرا صور التقفيل (خلفية): معاينة حية + التقاط + إعادة/تأكيد، وبديل رفع صورة.
-         onDone(dataUrl) عند التأكيد، وonDone(null) عند الإلغاء — ثم يُعاد فتح نموذج التقفيل. */
+      /* كاميرا صور الإغلاق (خلفية): معاينة حية + التقاط + إعادة/تأكيد، وبديل رفع صورة.
+         onDone(dataUrl) عند التأكيد، وonDone(null) عند الإلغاء — ثم يُعاد فتح نموذج الإغلاق. */
       function scCaptureModal(title, onDone) {
         let stream = null, shot = "";
         const done = val => {
@@ -2315,7 +2315,7 @@ function editCollectionModal(moveId) {
           const carriedHTML = carriedHere.length
             ? '<div class="carried-strip' +
               (carriedHere.some(m => isOverdueMove(m)) ? " overdue" : "") +
-              '" style="margin:0"><b>مرحّلة بره (' + carriedHere.length + ")</b>" +
+              '" style="margin:0"><b>مرحّلة خارج الفرع (' + carriedHere.length + ")</b>" +
               carriedHere.map(m => {
                 const car = carById(m.carId), drv = driverById(m.driverId);
                 return '<div class="kv"><span><span class="plate">' +
@@ -2342,11 +2342,11 @@ function editCollectionModal(moveId) {
                   : '<span class="pill amber"><span class="dotp"></span>بانتظار تأكيد الاستلام من ' + esc(sh.receiver || "المستلم") + "</span>") + "</div>") +
             "</div>" + diffBadge +
             (sh.status === "closed" && canViewClosePhotos(sh)
-              ? '<div style="margin-top:10px"><div style="font-size:12.5px;font-weight:800;color:var(--muted);margin-bottom:6px">صور تقفيل الوردية</div>' + closePhotoThumbsHTML(sh) + "</div>" : "") +
+              ? '<div style="margin-top:10px"><div style="font-size:12.5px;font-weight:800;color:var(--muted);margin-bottom:6px">صور إغلاق الوردية</div>' + closePhotoThumbsHTML(sh) + "</div>" : "") +
             '<div class="row-actions">' +
-              (sh.status === "open" && canManageShift(sh) ? '<button class="btn btn-blue btn-sm" data-act="close-shift" data-id="' + sh.id + '">تقفيل الوردية</button>' : "") +
+              (sh.status === "open" && canManageShift(sh) ? '<button class="btn btn-blue btn-sm" data-act="close-shift" data-id="' + sh.id + '">إغلاق الوردية</button>' : "") +
               (sh.status === "closed" && !sh.handoverConfirmed && S.account && sh.receiverId === S.account ? '<button class="btn btn-gold btn-sm" data-act="confirm-handover" data-id="' + sh.id + '">تأكيد استلام العهدة</button>' : "") +
-              '<button class="btn btn-ghost btn-sm" data-act="goto-manifest" data-id="' + sh.id + '">المانيفستو</button>' +
+              '<button class="btn btn-ghost btn-sm" data-act="goto-manifest" data-id="' + sh.id + '">بيان الحركات</button>' +
               '<button class="btn btn-ghost btn-sm" data-act="goto-revenue" data-id="' + sh.id + '">كشف الإيراد</button>' +
             "</div></article>";
         }).join("");
@@ -2354,7 +2354,7 @@ function editCollectionModal(moveId) {
           '<h1 class="page-title">الورديات</h1>' + attendanceFlowBanner() +
           '<div class="toolbar"><button class="btn btn-gold" data-act="open-shift">+ فتح وردية جديدة</button><span class="sp"></span>' +
           '</div>' +
-          (list.length ? '<div class="grid-3">' + cards + "</div>" : '<div class="card">' + emptyHTML(S.role === "supervisor" && !myBranches().length ? "حسابك غير مرتبط بأي فرع بعد — المدير (المالك) لازم يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات» قبل ما تقدر تفتح وردية" : S.role === "supervisor" ? "لا توجد ورديات باسمك بعد — افتح أول وردية من الزر بالأعلى" : "لا توجد ورديات بعد — افتح أول وردية من الزر بالأعلى") + "</div>");
+          (list.length ? '<div class="grid-3">' + cards + "</div>" : '<div class="card">' + emptyHTML(S.role === "supervisor" && !myBranches().length ? "حسابك غير مرتبط بأي فرع بعد — المدير (المالك) يجب يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات» قبل أن يمكنك تفتح وردية" : S.role === "supervisor" ? "لا توجد ورديات باسمك بعد — افتح أول وردية من الزر بالأعلى" : "لا توجد ورديات بعد — افتح أول وردية من الزر بالأعلى") + "</div>");
         bindCommon();
       };
 
@@ -2394,7 +2394,7 @@ function editCollectionModal(moveId) {
         /* مشرف غير مرتبط بأي فرع: رسالة واضحة بدل فتح وردية بلا مسؤول */
         if (S.role === "supervisor" && !myBranches().length) {
           openModal(modalHead("لا يمكنك فتح وردية بعد") +
-            '<div class="modal-b"><div class="err-box" style="display:block">حسابك (' + esc(userName()) + ') غير مرتبط بأي فرع بعد.<br />لازم المدير (المالك) يربط حسابك بفرع أو أكثر من صفحة «المستخدمون والصلاحيات» أولاً — بعدها تقدر تفتح ورديات باسمك في فروعك المرتبطة فقط.</div></div>' +
+            '<div class="modal-b"><div class="err-box" style="display:block">حسابك (' + esc(userName()) + ') غير مرتبط بأي فرع بعد.<br />يجب المدير (المالك) يربط حسابك بفرع أو أكثر من صفحة «المستخدمون والصلاحيات» أولاً — بعدها يمكنك تفتح ورديات باسمك في فروعك المرتبطة فقط.</div></div>' +
             '<div class="modal-f"><button class="btn btn-ghost" onclick="closeModal()">حسناً</button></div>');
           return;
         }
@@ -2445,7 +2445,7 @@ function editCollectionModal(moveId) {
           const fail = msg => { err.style.display = "block"; err.textContent = msg; };
           const supId = $("#sfSup").value;
           const supUser = S.users.find(u => u.id === supId);
-          if (!supUser || supUser.role !== "supervisor") return fail("لازم تحدد المشرف المسؤول عن الوردية من قائمة المشرفين المرتبطين بهذا الفرع — لو القائمة فاضية، اربط مشرفاً بالفرع من صفحة «المستخدمون والصلاحيات» أولاً.");
+          if (!supUser || supUser.role !== "supervisor") return fail("يجب تحديد المشرف المسؤول عن الوردية من قائمة المشرفين المرتبطين بهذا الفرع — لو القائمة فاضية، اربط مشرفاً بالفرع من صفحة «المستخدمون والصلاحيات» أولاً.");
           if (!(supUser.branchIds || []).includes(bid)) return fail("المشرف " + supUser.name + " غير مرتبط بفرع " + branchById(bid).name + " — اربطه بالفرع من صفحة المستخدمين والصلاحيات أولاً.");
           const dup = S.shifts.some(s => s.branchId === bid && s.date === date && s.type === type && s.status === "open");
           if (dup) return fail("توجد وردية " + type + " مفتوحة بالفعل لهذا الفرع في هذا التاريخ — قفّلها أولاً أو اختر نوعاً آخر.");
@@ -2458,7 +2458,7 @@ function editCollectionModal(moveId) {
       function closeShiftModal(shiftId) {
         const sh = shiftById(shiftId);
         if (!sh || sh.missing) return;
-        if (!canManageShift(sh)) { toast("تقفيل هذه الوردية من صلاحية مشرفها المسؤول (" + sh.supervisor + ") أو المالك فقط", true); return; }
+        if (!canManageShift(sh)) { toast("إغلاق هذه الوردية من صلاحية مشرفها المسؤول (" + sh.supervisor + ") أو المالك فقط", true); return; }
         const open = movesOfShift(sh.id).filter(m => m.status === "open");
         const now = shiftCustodyNow(sh);
         /* المستلم = مشرف مرتبط بنفس الفرع (هو مشرف الوردية التالية) — بالاسم والحساب، ويأكّد الاستلام بنفسه */
@@ -2468,7 +2468,7 @@ function editCollectionModal(moveId) {
         const receiverOpts = receivers.length
           ? receivers.map(u => ({ id: u.id, name: u.name })).sort((a, b) => (a.id === sh.supervisorId ? 1 : 0) - (b.id === sh.supervisorId ? 1 : 0))
           : [{ id: "", name: sh.supervisor }];
-        /* صور التقفيل: النقدية المعدودة + كشف الإيراد — إجبارية أو اختيارية
+        /* صور الإغلاق: النقدية المعدودة + كشف الإيراد — إجبارية أو اختيارية
            حسب إعداد المالك shiftClosePhotosRequired (الافتراضي إجبارية) */
         const photosRequired = S.settings.shiftClosePhotosRequired !== false;
         let cashPhoto = "", sheetPhoto = "";
@@ -2493,7 +2493,7 @@ function editCollectionModal(moveId) {
           '<input type="file" accept="image/*" capture="environment" data-sc-file="' + kind + '" style="display:none" /></label>' +
           '</div></div>';
         const renderForm = () => {
-          openModal(modalHead("تقفيل وردية " + sh.type + " — " + branchById(sh.branchId).name, "مسلسل " + sh.serial) +
+          openModal(modalHead("إغلاق وردية " + sh.type + " — " + branchById(sh.branchId).name, "مسلسل " + sh.serial) +
             '<form id="closeForm"><div class="modal-b">' +
             (open.length
               ? '<div class="warn-box" style="margin-bottom:12px">حركات مرحّلة للوردية التالية (' + open.length + "):" +
@@ -2516,9 +2516,9 @@ function editCollectionModal(moveId) {
             photoSlot("revenue_sheet", "صورة كشف الإيراد", sheetPhoto) +
             '</div>' +
             '<div class="err-box" id="csErr" style="display:none;margin-top:12px"></div>' +
-            '<div class="warn-box" style="margin-top:12px">التقفيل نهائي</div>' +
+            '<div class="warn-box" style="margin-top:12px">الإغلاق نهائي</div>' +
             "</div>" +
-            '<div class="modal-f"><button type="submit" class="btn btn-red">تقفيل الوردية وتسليم العهدة</button><button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>', true);
+            '<div class="modal-f"><button type="submit" class="btn btn-red">إغلاق الوردية وتسليم العهدة</button><button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>', true);
           CURS.forEach(cur => {
             const inp = $("#cnt_" + cur), out = $("#diff_" + cur);
             const updDiff = () => {
@@ -2567,13 +2567,13 @@ function editCollectionModal(moveId) {
               const err = $("#csErr");
               err.style.display = "block";
               err.textContent = !cashPhoto && !sheetPhoto
-                ? "لازم تصوّر النقدية المعدودة وكشف الإيراد قبل تقفيل الوردية"
-                : (!cashPhoto ? "لازم تصوّر النقدية المعدودة (العهدة) قبل تقفيل الوردية"
-                               : "لازم تصوّر كشف الإيراد قبل تقفيل الوردية");
+                ? "يجب تصوير النقدية المعدودة وكشف الإيراد قبل إغلاق الوردية"
+                : (!cashPhoto ? "يجب تصوير النقدية المعدودة (العهدة) قبل إغلاق الوردية"
+                               : "يجب تصوير كشف الإيراد قبل إغلاق الوردية");
               return;
             }
-            confirmDlg("تأكيد تقفيل الوردية",
-              '<p style="font-weight:700;line-height:1.8;margin:0">تقفيل وردية ' + sh.type + " — " + branchById(sh.branchId).name + " (مسلسل " + sh.serial + ") · عهدة مرحّلة <b>" + custodyLine(now) + "</b> · المعدود " + custodyLine(counted) + " · المستلم " + esc(receiver) + ". لا يمكن التراجع.</p>",
+            confirmDlg("تأكيد إغلاق الوردية",
+              '<p style="font-weight:700;line-height:1.8;margin:0">إغلاق وردية ' + sh.type + " — " + branchById(sh.branchId).name + " (مسلسل " + sh.serial + ") · عهدة مرحّلة <b>" + custodyLine(now) + "</b> · المعدود " + custodyLine(counted) + " · المستلم " + esc(receiver) + ". لا يمكن التراجع.</p>",
               "نعم، قفّل وسلّم", async () => {
                 const r = await mutate("shifts.close", { shift_id: sh.id, counted, receiver_id: receiverId || null, note: handoverNote, cash_photo: cashPhoto, revenue_sheet_photo: sheetPhoto }, "قُفلت الوردية وسُلّمت العهدة إلى " + receiver + " — بانتظار تأكيد استلامه");
                 if (r && Array.isArray(r.carriedMovements) && r.carriedMovements.length) {
@@ -2590,7 +2590,7 @@ function editCollectionModal(moveId) {
 
     <script>
       "use strict";
-      /* ============ 3) الحركات — المانيفستو ============ */
+      /* ============ 3) الحركات اليومية ============ */
       function payPill(m) {
         if (m.status === "open") return '<span class="pill amber"><span class="dotp"></span>جارية</span>';
         if (m.status === "cancelled") return '<span class="pill gray">ملغاة</span>';
@@ -2616,8 +2616,8 @@ function editCollectionModal(moveId) {
                 : m.ratingLink ? "رابط التقييم (فعّال)" : "رابط تقييم العميل") + "</button>" : "";
           const chainBtn = moveIsOutside(m)
             ? (openMoveForCar(m.carId)
-              ? '<button class="mini-btn" disabled title="السيارة في حركة مفتوحة">أوردر جديد من بره</button>'
-              : '<button class="mini-btn" data-act="chain-move" data-id="' + m.id + '">أوردر جديد من بره</button>')
+              ? '<button class="mini-btn" disabled title="السيارة في حركة مفتوحة">طلب جديد من موقع العميل</button>'
+              : '<button class="mini-btn" data-act="chain-move" data-id="' + m.id + '">طلب جديد من موقع العميل</button>')
             : "";
           const editCollBtn = canEditCollection(m)
             ? '<button class="mini-btn" data-act="edit-collection" data-id="' + m.id + '">تعديل التحصيل</button>' : "";
@@ -2694,7 +2694,7 @@ function editCollectionModal(moveId) {
       }
       RENDER.manifest = function () {
         const visShifts = visibleShifts();
-        if (!visShifts.length) { $("#contentRoot").innerHTML = '<h1 class="page-title">الحركات — المانيفستو اليومي</h1><div class="card">' + emptyHTML(S.role === "supervisor" && !myBranches().length ? "حسابك غير مرتبط بأي فرع بعد — المدير (المالك) لازم يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات» قبل ما تقدر تفتح وردية وتسجّل حركات" : S.role === "supervisor" ? "لا توجد ورديات باسمك بعد — افتح وردية أولاً لتسجيل الحركات (تظهر هنا وردياتك أنت فقط)" : "لا توجد بيانات بعد — افتح وردية أولاً لتسجيل الحركات") + '<div style="padding:0 18px 22px;text-align:center"><button class="btn btn-gold" data-act="open-shift">فتح وردية</button></div></div>'; bindCommon(); return; }
+        if (!visShifts.length) { $("#contentRoot").innerHTML = '<h1 class="page-title">الحركات اليومية اليومي</h1><div class="card">' + emptyHTML(S.role === "supervisor" && !myBranches().length ? "حسابك غير مرتبط بأي فرع بعد — المدير (المالك) يجب يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات» قبل أن يمكنك تفتح وردية وتسجّل حركات" : S.role === "supervisor" ? "لا توجد ورديات باسمك بعد — افتح وردية أولاً لتسجيل الحركات (تظهر هنا وردياتك أنت فقط)" : "لا توجد بيانات بعد — افتح وردية أولاً لتسجيل الحركات") + '<div style="padding:0 18px 22px;text-align:center"><button class="btn btn-gold" data-act="open-shift">فتح وردية</button></div></div>'; bindCommon(); return; }
         const _sortedShifts = visShifts.slice().sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1));
         const sh = visShifts.find(s => s.id === ui.manifestShift) || _sortedShifts.find(s => s.status === "open") || _sortedShifts[0];
         ui.manifestShift = sh.id;
@@ -2711,19 +2711,19 @@ function editCollectionModal(moveId) {
         const carriedStrip = carriedHere.length
           ? '<div class="carried-strip' +
             (carriedHere.some(m => isOverdueMove(m)) ? " overdue" : "") + '">' +
-            "<b>مرحّلة بره (" + carriedHere.length + ")</b>" +
+            "<b>مرحّلة خارج الفرع (" + carriedHere.length + ")</b>" +
             carriedHere.map(m => {
               const car = carById(m.carId), drv = driverById(m.driverId);
               return '<div class="kv"><span><span class="plate">' +
                 esc(car ? car.plate : "") + "</span> " + esc(drv ? drv.name : "") +
                 (lastLocationOfMove(m) ? " · آخر موقع: " + esc(lastLocationOfMove(m)) : "") +
-                (isChainedMove(m) ? " · أوردر تالي " + arDigits(chainSeqOf(m)) : "") +
+                (isChainedMove(m) ? " · طلب تالي " + arDigits(chainSeqOf(m)) : "") +
                 '</span><span style="display:flex;gap:8px;align-items:center">' +
                 '<b style="color:' + (isOverdueMove(m) ? "var(--red)" : "var(--amber)") + '">' +
                 esc(ageOutText(m)) + (isOverdueMove(m) ? " · متأخرة" : "") + "</b>" +
                 (moveIsOutside(m) && !openMoveForCar(m.carId)
                   ? '<button class="mini-btn" data-act="chain-move" data-id="' + m.id +
-                    '">أوردر جديد من بره</button>' : "") +
+                    '">طلب جديد من موقع العميل</button>' : "") +
                 (m.status === "open" && mine
                   ? '<button class="mini-btn" data-act="close-move" data-id="' + m.id +
                     '">إقفال الحركة</button>' : "") +
@@ -2731,7 +2731,7 @@ function editCollectionModal(moveId) {
             }).join("") + "</div>"
           : "";
         $("#contentRoot").innerHTML =
-          '<h1 class="page-title">الحركات — المانيفستو اليومي</h1>' +
+          '<h1 class="page-title">الحركات اليومية اليومي</h1>' +
           '<p class="page-sub">وردية ' + sh.type + " · " + branchById(sh.branchId).name + " · المشرف: " + esc(sh.supervisor) + (sh.status === "closed" ? ' · <b style="color:var(--red)">الوردية مقفلة</b>' : !mine ? ' · <b style="color:var(--amber)">وردية مشرف آخر — عرض فقط</b>' : "") + "</p>" +
           '<div class="toolbar">' +
             '<select class="inline-sel" id="mfShift">' + shiftOpts + "</select>" +
@@ -2746,7 +2746,7 @@ function editCollectionModal(moveId) {
             "<span class='sp'></span>" +
             (sh.status === "open" && mine ? '<button class="btn btn-gold" data-act="add-move">+ حركة جديدة</button>' : "") +
             '<button class="btn btn-ghost" data-act="export-manifest">تصدير CSV</button>' +
-            '<button class="btn btn-ghost" data-act="print-manifest">تنزيل نسخة للطباعة (المانيفستو)</button>' +
+            '<button class="btn btn-ghost" data-act="print-manifest">تنزيل نسخة للطباعة (بيان الحركات)</button>' +
           "</div>" +
           carriedStrip +
           '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr>' +
@@ -2846,7 +2846,7 @@ function editCollectionModal(moveId) {
             sh = S.shifts.filter(x => x.branchId === branchId && x.status === "open" && canManageShift(x))
               .sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1))[0] || null;
           }
-          if (!sh) { toast("افتح وردية مفتوحة في فرع العربية أولاً لبدء أوردر جديد من بره", true); return; }
+          if (!sh) { toast("افتح وردية مفتوحة في فرع العربية أولاً لبدء طلب جديد من موقع العميل", true); return; }
           ui.manifestShift = sh.id;
         }
         if (!sh || sh.status !== "open") { toast("اختر وردية مفتوحة أولاً من قائمة الورديات", true); return; }
@@ -2859,10 +2859,10 @@ function editCollectionModal(moveId) {
           if (pd && !drivers.some(d => d.id === pd.id)) drivers.unshift(pd);
         }
         if (!cars.length || !drivers.length) {
-          openModal(modalHead("لا يمكن إضافة حركة بعد") + '<div class="modal-b"><div class="warn-box">' + (!cars.length ? "لا توجد سيارات مسجلة بعد — أضف سيارة من صفحة «العربيات والصيانة» أولاً. " : "") + (!drivers.length ? "لا يوجد سواقون مسجلون في هذا الفرع بعد — أضف سائقاً من صفحة «السواقين والتسويات» أولاً." : "") + '</div></div><div class="modal-f"><button class="btn btn-ghost" onclick="closeModal()">حسناً</button></div>');
+          openModal(modalHead("لا يمكن إضافة حركة بعد") + '<div class="modal-b"><div class="warn-box">' + (!cars.length ? "لا توجد سيارات مسجلة بعد — أضف سيارة من صفحة «السيارات والصيانة» أولاً. " : "") + (!drivers.length ? "لا يوجد سائقون مسجلون في هذا الفرع بعد — أضف سائقاً من صفحة «السائقون والتسويات» أولاً." : "") + '</div></div><div class="modal-f"><button class="btn btn-ghost" onclick="closeModal()">حسناً</button></div>');
           return;
         }
-        openModal(modalHead((parent ? "أوردر جديد من بره — " : "حركة جديدة — ") + branchById(sh.branchId).name + " · وردية " + sh.type) +
+        openModal(modalHead((parent ? "طلب جديد من موقع العميل — " : "حركة جديدة — ") + branchById(sh.branchId).name + " · وردية " + sh.type) +
           '<form id="mvForm"><div class="modal-b"><div class="form-grid">' +
           '<div class="field"><label>الفرع</label><select id="mvBranch">' +
             S.branches.filter(b => b.type !== "casino").map(b =>
@@ -3004,14 +3004,14 @@ function editCollectionModal(moveId) {
           e.preventDefault(); clearErrs(e.target);
           const car = carById(carSel.value), drv = driverById($("#mvDriver").value);
           const kmOut = Number(normDigits(kmInp.value));
-          if (String(kmInp.value).trim() === "" || !(kmOut > 0)) return fieldErr(kmInp, "كيلومتر الخروج مطلوب ولازم يكون أكبر من صفر — اكتب قراءة العداد الفعلية");
+          if (String(kmInp.value).trim() === "" || !(kmOut > 0)) return fieldErr(kmInp, "كيلومتر الخروج مطلوب ويجب أن يكون أكبر من صفر — اكتب قراءة العداد الفعلية");
           const tripType = $("#mvTripType").value;
           const beneficiary = $("#mvBeneficiary").value.trim();
           if (tripType === "free" && !beneficiary) return fieldErr($("#mvBeneficiary"), "المستفيد إجباري في الفري الإداري");
           const dailyValue = $("#mvDailyValue").value === "" ? null : Number($("#mvDailyValue").value);
           if (tripType === "tourism" && !(dailyValue >= 0)) return fieldErr($("#mvDailyValue"), "أدخل قيمة اليومية");
           if (openMoves().some(m => m.carId === car.id)) return fieldErr(carSel, "هذه السيارة في حركة مفتوحة بالفعل — لا يمكن فتح حركتين لنفس السيارة");
-          if (!parent && carOutInfo(car).isOut) return fieldErr(carSel, "هذه السيارة بره — افتح أوردر جديد من بره من حركتها السابقة");
+          if (!parent && carOutInfo(car).isOut) return fieldErr(carSel, "هذه السيارة خارج الفرع — افتح طلب جديد من موقع العميل من حركتها السابقة");
           if (openMoves().some(m => m.driverId === drv.id)) return fieldErr($("#mvDriver"), "هذا السائق في حركة مفتوحة بالفعل");
           if (!$("#mvTo").value.trim()) return fieldErr($("#mvTo"), "أدخل وجهة الرحلة (إلى)");
           const rcpt = $("#mvReceipt").value.trim();
@@ -3138,7 +3138,7 @@ function editCollectionModal(moveId) {
           getPrice: () => Number(priceInp.value) || 0 }) : null;
         const upd = () => {
           const km = Number(kmInp.value) || 0;
-          $("#cmKmHint").textContent = kmInp.value === "" ? "كم الخروج " + fmt(m.kmOut) : km > m.kmOut ? "كم الرحلة = " + fmt(km - m.kmOut) + " كم" : "كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج";
+          $("#cmKmHint").textContent = kmInp.value === "" ? "كم الخروج " + fmt(m.kmOut) : km > m.kmOut ? "كم الرحلة = " + fmt(km - m.kmOut) + " كم" : "كيلومتر الدخول يجب أن يكون أكبر من كيلومتر الخروج";
           if (editor) editor.refresh();
         };
         kmInp.oninput = upd;
@@ -3148,7 +3148,7 @@ function editCollectionModal(moveId) {
           e.preventDefault(); clearErrs(e.target);
           const kmIn = Number(kmInp.value);
           const price = isPaid ? Number(priceInp.value) : 0;
-          if (isPaid && !(kmIn > m.kmOut)) return fieldErr(kmInp, "كيلومتر الدخول لازم يكون أكبر من كيلومتر الخروج (" + fmt(m.kmOut) + ")");
+          if (isPaid && !(kmIn > m.kmOut)) return fieldErr(kmInp, "كيلومتر الدخول يجب أن يكون أكبر من كيلومتر الخروج (" + fmt(m.kmOut) + ")");
           if (!isPaid && !(kmIn >= m.kmOut)) return fieldErr(kmInp, "كيلومتر الدخول يجب أن يكون أكبر من أو يساوي كيلومتر الخروج (" + fmt(m.kmOut) + ")");
           if (isPaid && !(price > 0)) return fieldErr(priceInp, "أدخل سعراً صحيحاً أكبر من صفر");
           const payments = isPaid ? editor.collect() : [];
@@ -3209,7 +3209,7 @@ function editCollectionModal(moveId) {
             "<td>" + esc(m.from) + " ← " + esc(m.to) + "</td><td>" + (tripTypeOf(m) === "tourism" ? fmt(Number(m.dailyValue) || 0) : tripTypeOf(m) === "free" ? "فري" : (m.price != null ? fmt(m.price) : "—")) + "</td>" +
             "<td>" + (m.status === "closed" ? esc(payLinesText(m) || (tripTypeOf(m) === "free" ? "فري" : "يومية سياحة")) : "جارية") + "</td><td>" + esc(m.notes || "") + "</td><td>" + esc(sh.supervisor) + "</td></tr>";
         }).join("");
-        return sheetHead(sh.serial, "مانيفستو إجمالي حركة السيارات") +
+        return sheetHead(sh.serial, "بيان الحركات إجمالي حركة السيارات") +
           '<div class="meta"><span>الفرع: ' + esc(branchById(sh.branchId).name) + "</span><span>الوردية: " + sh.type + "</span><span>التاريخ: " + sh.date + "</span><span>المشرف: " + esc(sh.supervisor) + "</span></div>" +
           "<table><thead><tr><th>م</th><th>رقم السيارة</th><th>اسم السائق</th><th>خروج</th><th>دخول</th><th>كم خروج</th><th>كم دخول</th><th>كم الرحلة</th><th>بيان الرحلة</th><th>السعر</th><th>طريقة الدفع</th><th>ملاحظات</th><th>توقيع المشرف</th></tr></thead><tbody>" + rows + "</tbody></table>" +
           '<div class="signs"><div class="sg"><div class="line">توقيع المشرف: ' + esc(sh.supervisor) + '</div></div><div class="sg"><div class="line">توقيع المحاسب</div></div></div>';
@@ -3296,7 +3296,7 @@ function editCollectionModal(moveId) {
           btns.push('<button class="mini-btn danger" data-act="booking-cancel" data-id="' + b.id + '">إلغاء</button>');
         }
         if (b.status === "in_progress") {
-          btns.push('<button class="mini-btn" data-goto="manifest">فتح المانيفستو</button>');
+          btns.push('<button class="mini-btn" data-goto="manifest">فتح بيان الحركات</button>');
         }
         if (["confirmed", "assigned", "in_progress"].includes(b.status) || b.trackingLink) {
           btns.push('<button class="mini-btn" data-act="booking-tracking" data-id="' + b.id + '">' +
@@ -3450,11 +3450,11 @@ function editCollectionModal(moveId) {
           '<option value="' + v + '"' + (selected === v ? " selected" : "") + ">" + l + "</option>").join("");
       }
       function bookingModal(existing) {
-        if (!hasPerm("bookings.manage")) { toast("إدارة الحجوزات غير مفتوحة لحسابك — المدير يقدر يفتحها لك شخصياً", true); return; }
+        if (!hasPerm("bookings.manage")) { toast("إدارة الحجوزات غير مفتوحة لحسابك — المدير يمكنه يفتحها لك شخصياً", true); return; }
         const branches = myBranches();
         if (!branches.length) {
           openModal(modalHead("لا يمكن إنشاء حجز بعد") +
-            '<div class="modal-b"><div class="warn-box">لا توجد فروع مرتبطة بحسابك بعد — المدير لازم يربط حسابك بفرع أولاً.</div></div>' +
+            '<div class="modal-b"><div class="warn-box">لا توجد فروع مرتبطة بحسابك بعد — المدير يجب يربط حسابك بفرع أولاً.</div></div>' +
             '<div class="modal-f"><button class="btn btn-ghost" onclick="closeModal()">حسناً</button></div>');
           return;
         }
@@ -3553,7 +3553,7 @@ function editCollectionModal(moveId) {
         openModal(modalHead("تعيين سيارة وسائق — " + b.clientName,
           "الاستلام " + b.pickupDate + " " + b.pickupTime + " · " + b.branchName +
           (b.requestedCarType ? " · المطلوب: " + b.requestedCarType : "")) +
-          '<div class="modal-b"><p style="font-weight:700">جارٍ حساب السيارات والسواقين المتاحين في موعد الاستلام…</p></div>');
+          '<div class="modal-b"><p style="font-weight:700">جارٍ حساب السيارات والسائقين المتاحين في موعد الاستلام…</p></div>');
         let avail = null;
         try {
           avail = await api("bookings.availability?branch_id=" + encodeURIComponent(b.branchId) +
@@ -3583,7 +3583,7 @@ function editCollectionModal(moveId) {
         }).join("");
         const suggest = "المتاح في موعد الاستلام — سيارات: " +
           (freeCars.length ? freeCars.map(c => c.plate).join("، ") : "لا توجد سيارة متاحة") +
-          " · سواقون: " +
+          " · سائقون: " +
           (freeDrivers.length ? freeDrivers.map(d => d.name).join("، ") : "لا يوجد سائق متاح") +
           ".";
         openModal(modalHead("تعيين سيارة وسائق — " + b.clientName,
@@ -3707,7 +3707,7 @@ function editCollectionModal(moveId) {
         $("#bkConvertForm").onsubmit = async e => {
           e.preventDefault(); clearErrs(e.target);
           const last = car ? lastKmIn(car.id) : null;
-          if (String(kmInp.value).trim() === "" || !(Number(normDigits(kmInp.value)) > 0)) return fieldErr(kmInp, "كيلومتر الخروج مطلوب ولازم يكون أكبر من صفر");
+          if (String(kmInp.value).trim() === "" || !(Number(normDigits(kmInp.value)) > 0)) return fieldErr(kmInp, "كيلومتر الخروج مطلوب ويجب أن يكون أكبر من صفر");
           const gapReason = $("#bkGapReason").value.trim();
           if (last != null && kmGapDiff(Number(kmInp.value), last) !== 0 && !gapReason) {
             $("#bkGapWrap").style.display = "";
@@ -3725,7 +3725,7 @@ function editCollectionModal(moveId) {
               expected_return_at: $("#bkExpectedReturn").value || "",
             });
             await reloadState();
-            toast("بدأت رحلة حجز " + b.clientName + " — الحركة جارية الآن في المانيفستو" +
+            toast("بدأت رحلة حجز " + b.clientName + " — الحركة جارية الآن في بيان الحركات" +
               (r.odometerAlertId ? " — وسُجّل تنبيه فرق عداد للمالك" : ""));
             closeModal(); refresh();
           } catch (err) {
@@ -3776,7 +3776,7 @@ function editCollectionModal(moveId) {
       }
       function trackShareText(url, expiresAt) {
         return "أهلاً بيك مع Travitell Egypt\n" +
-          "تقدر تتابع حالة رحلتك وسيارتك من الرابط ده:\n" + url + "\n" +
+          "يمكنك تتابع حالة رحلتك وسيارتك من الرابط ده:\n" + url + "\n" +
           "الرابط خاص بيك وصالح حتى " + trackDateTimeText(expiresAt) +
           " — من فضلك لا تشاركه مع أي شخص آخر.";
       }
@@ -3793,8 +3793,8 @@ function editCollectionModal(moveId) {
         const perm = kind === "booking" ? "bookings.manage" : "movements.manage";
         if (!hasPerm(perm)) {
           toast(kind === "booking"
-            ? "إدارة الحجوزات غير مفتوحة لحسابك — المدير يقدر يفتحها لك شخصياً"
-            : "إنشاء رابط تتبع العميل بصلاحية إدارة الحركات فقط — المدير يقدر يفتحها لك شخصياً", true);
+            ? "إدارة الحجوزات غير مفتوحة لحسابك — المدير يمكنه يفتحها لك شخصياً"
+            : "إنشاء رابط تتبع العميل بصلاحية إدارة الحركات فقط — المدير يمكنه يفتحها لك شخصياً", true);
           return;
         }
         let title = "", sub = "", phone = "", existing = null, canGenerate = false;
@@ -3845,7 +3845,7 @@ function editCollectionModal(moveId) {
         if (revokeBtn) {
           revokeBtn.onclick = () => {
             confirmDlg("إلغاء رابط تتبع العميل",
-              '<p style="font-weight:700;line-height:1.8;margin:0">هيتوقف الرابط الحالي فوراً.</p>',
+              '<p style="font-weight:700;line-height:1.8;margin:0">سيتوقف الرابط الحالي فوراً.</p>',
               "نعم، إلغاء الرابط",
               async () => {
                 const res = await mutate("tracking.revoke",
@@ -3878,7 +3878,7 @@ function editCollectionModal(moveId) {
               esc(trackDateTimeText(r.expiresAt)) + ')</label>' +
               '<input id="trkUrl" dir="ltr" readonly value="' + esc(url) + '" /></div>' +
               (r.replaced
-                ? '<div class="warn-box" style="margin-top:12px">الرابط السابق اتلغى فوراً — العميل لازم يستخدم الرابط الجديد ده.</div>'
+                ? '<div class="warn-box" style="margin-top:12px">الرابط السابق اتلغى فوراً — العميل يجب يستخدم الرابط الجديد ده.</div>'
                 : "") +
               (waUrl
                 ? ""
@@ -3953,8 +3953,8 @@ function editCollectionModal(moveId) {
         const perm = kind === "booking" ? "bookings.manage" : "movements.manage";
         if (!hasPerm(perm)) {
           toast(kind === "booking"
-            ? "إدارة الحجوزات غير مفتوحة لحسابك — المدير يقدر يفتحها لك شخصياً"
-            : "إنشاء رابط تقييم العميل بصلاحية إدارة الحركات فقط — المدير يقدر يفتحها لك شخصياً", true);
+            ? "إدارة الحجوزات غير مفتوحة لحسابك — المدير يمكنه يفتحها لك شخصياً"
+            : "إنشاء رابط تقييم العميل بصلاحية إدارة الحركات فقط — المدير يمكنه يفتحها لك شخصياً", true);
           return;
         }
         let title = "", sub = "", phone = "", existing = null;
@@ -4011,7 +4011,7 @@ function editCollectionModal(moveId) {
         if (revokeBtn) {
           revokeBtn.onclick = () => {
             confirmDlg("إلغاء رابط تقييم العميل",
-              '<p style="font-weight:700;line-height:1.8;margin:0">هيتوقف الرابط الحالي فوراً.</p>',
+              '<p style="font-weight:700;line-height:1.8;margin:0">سيتوقف الرابط الحالي فوراً.</p>',
               "نعم، إلغاء الرابط",
               async () => {
                 const res = await mutate("ratings.revoke",
@@ -4044,7 +4044,7 @@ function editCollectionModal(moveId) {
               esc(trackDateTimeText(r.expiresAt)) + ')</label>' +
               '<input id="rateUrl" dir="ltr" readonly value="' + esc(url) + '" /></div>' +
               (r.replaced
-                ? '<div class="warn-box" style="margin-top:12px">الرابط السابق اتلغى فوراً — العميل لازم يستخدم الرابط الجديد ده.</div>'
+                ? '<div class="warn-box" style="margin-top:12px">الرابط السابق اتلغى فوراً — العميل يجب يستخدم الرابط الجديد ده.</div>'
                 : "") +
               (waUrl
                 ? ""
@@ -4257,9 +4257,9 @@ function editCollectionModal(moveId) {
         });
       }
       async function fleetPing(movementId, btn) {
-        if (!confirm("مشاركة موقعك الحالي الآن؟ هيتسجل آخر موقع للرحلة ويظهر للإدارة.")) return;
+        if (!confirm("مشاركة موقعك الحالي الآن؟ سيُسجَّل آخر موقع للرحلة ويظهر للإدارة.")) return;
         if (!hasPerm("fleet.ping")) {
-          toast("مشاركة موقع الرحلة غير مفتوحة لحسابك — المدير يقدر يفتحها لك شخصياً", true);
+          toast("مشاركة موقع الرحلة غير مفتوحة لحسابك — المدير يمكنه يفتحها لك شخصياً", true);
           return;
         }
         if (btn) btn.disabled = true;
@@ -4339,8 +4339,8 @@ function editCollectionModal(moveId) {
         const chainSeq = o.chainSeq ?? (mv ? chainSeqOf(mv) : null);
         return '<div class="card"' + border + '><div class="card-h"><h3>' + esc(o.plate) +
           (o.model ? " — " + esc(o.model) : "") + "</h3>" +
-          (overdue ? '<span class="pill red">متأخرة</span>' : '<span class="pill blue">بره الآن</span>') +
-          (chainSeq && chainSeq > 1 ? '<span class="pill blue">أوردر تالي ' + arDigits(chainSeq) + "</span>" : "") +
+          (overdue ? '<span class="pill red">متأخرة</span>' : '<span class="pill blue">خارج الفرع الآن</span>') +
+          (chainSeq && chainSeq > 1 ? '<span class="pill blue">طلب تالي ' + arDigits(chainSeq) + "</span>" : "") +
           (chainCount > 1 ? '<span class="pill blue">سلسلة ' + arDigits(chainCount) + "</span>" : "") +
           '<span class="sp"></span>' + trackBtn + pingBtn + '</div>' +
           '<div style="padding:0 18px 16px">' +
@@ -4403,9 +4403,9 @@ function editCollectionModal(moveId) {
         const outsideNow = branchList.reduce((a, b) => a + _outsideIn(b.available), 0);
         const maintenanceNow = branchList.reduce((a, b) => a + b.maintenanceCount, 0);
         const chips =
-          '<span class="pill blue">بره الآن: ' + outList.length + "</span> " +
+          '<span class="pill blue">خارج الفرع الآن: ' + outList.length + "</span> " +
           '<span class="pill green">متاحة: ' + availableNow + "</span> " +
-          (outsideNow ? '<span class="pill red">بره عند العميل: ' + outsideNow + "</span> " : "") +
+          (outsideNow ? '<span class="pill red">لدى العميل: ' + outsideNow + "</span> " : "") +
           '<span class="pill red">متأخرة عن الرجوع: ' + overdueNow + "</span> " +
           '<span class="pill amber">في الصيانة: ' + maintenanceNow + "</span>";
         const branchOpts = '<option value="all">كل الفروع</option>' + branches.map(b =>
@@ -4427,8 +4427,8 @@ function editCollectionModal(moveId) {
           let outHTML = "";
           if (!outList.length) {
             outHTML = '<div class="card">' + emptyHTML(ui.fleetBranch === "all"
-              ? "لا توجد سيارات بره الآن — كل السيارات المتاحة موجودة في فروعها"
-              : "لا توجد سيارات بره الآن من هذا الفرع") + "</div>";
+              ? "لا توجد سيارات خارج الفرع الآن — كل السيارات المتاحة موجودة في فروعها"
+              : "لا توجد سيارات خارج الفرع الآن من هذا الفرع") + "</div>";
           } else {
             outHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">' +
               outList.map(fleetOutCardHTML).join("") + "</div>";
@@ -4454,12 +4454,12 @@ function editCollectionModal(moveId) {
                     (c.model ? " — " + esc(c.model) : "") +
                     (info.chainCount > 1 ? ' <span class="pill blue">سلسلة ' +
                       arDigits(info.chainCount) + "</span>" : "") +
-                    '</span><b><span class="pill red">بره' +
+                    '</span><b><span class="pill red">خارج الفرع' +
                     (info.lastLocation ? " — آخر موقع: " + esc(info.lastLocation) : "") +
                     "</span> " +
                     (info.outside
                       ? '<button class="mini-btn" data-act="chain-move" data-id="' +
-                        info.outside.id + '">أوردر جديد من بره</button>' : "") +
+                        info.outside.id + '">طلب جديد من موقع العميل</button>' : "") +
                     "</b></div>";
                 }
                 return '<div class="kv"><span>' + esc(c.plate) +
@@ -4469,14 +4469,14 @@ function editCollectionModal(moveId) {
             }
             return '<div class="card"><div class="card-h"><h3>' + esc(b.branchName) + "</h3>" +
               '<span class="pill green">متاحة ' + Math.max(0, b.availableCount - _outsideIn(b.available)) + "</span>" +
-              (_outsideIn(b.available) ? '<span class="pill red">بره عند العميل ' + _outsideIn(b.available) + "</span>" : "") +
-              '<span class="pill blue">بره ' + b.outCount + "</span>" +
+              (_outsideIn(b.available) ? '<span class="pill red">لدى العميل ' + _outsideIn(b.available) + "</span>" : "") +
+              '<span class="pill blue">خارج الفرع ' + b.outCount + "</span>" +
               '<span class="pill amber">صيانة ' + b.maintenanceCount + "</span></div>" +
               '<div style="padding:0 18px 16px">' + list + "</div></div>";
           }).join("");
           body =
-            '<div class="sec-head"><h2>السيارات اللي بره الآن</h2><span class="rule"></span></div>' + outHTML +
-            '<div class="sec-head"><h2>السيارات حسب الفرع (المتاحة والبره عند العميل)</h2><span class="rule"></span></div>' +
+            '<div class="sec-head"><h2>السيارات خارج الفرع الآن</h2><span class="rule"></span></div>' + outHTML +
+            '<div class="sec-head"><h2>السيارات حسب الفرع (المتاحة ولدى العميل)</h2><span class="rule"></span></div>' +
             '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">' + availHTML + "</div>";
         }
         $("#contentRoot").innerHTML =
@@ -4550,7 +4550,7 @@ function editCollectionModal(moveId) {
               "</div></div>"
             : '<div class="card">' + emptyHTML("لا توجد حركات مقفلة في هذه الوردية بعد — يظهر الكشف بمجرد إقفال أول حركة") + "</div>") +
           (canViewClosePhotos(sh)
-            ? '<div class="card" style="margin-top:16px"><div class="card-h"><h3>صور تقفيل الوردية</h3><span class="sp"></span><span style="font-size:12.5px;color:var(--muted);font-weight:700">اضغط أي صورة للتكبير</span></div><div style="padding:4px 18px 18px">' + closePhotoThumbsHTML(sh, 110) + "</div></div>"
+            ? '<div class="card" style="margin-top:16px"><div class="card-h"><h3>صور إغلاق الوردية</h3><span class="sp"></span><span style="font-size:12.5px;color:var(--muted);font-weight:700">اضغط أي صورة للتكبير</span></div><div style="padding:4px 18px 18px">' + closePhotoThumbsHTML(sh, 110) + "</div></div>"
             : "") +
           (canEdit ? "" : '<div class="warn-box" style="margin-top:14px">' + (sh.status === "closed" ? "الوردية مقفلة — التعديل للمالك فقط" : "وردية مشرف آخر — عرض فقط") + "</div>");
         $("#rvShift").onchange = e => { ui.revenueShift = e.target.value; refresh(); };
@@ -4642,12 +4642,12 @@ function editCollectionModal(moveId) {
             ? CURS.map(cur => '<div class="kv" style="border-color:rgba(255,255,255,.15)"><span>إجمالي المسحوب للخزنة — ' + CUR_LBL[cur] + '</span><b class="num" style="color:#fcd34d">' + money(safeBalance(cur), cur) + "</b></div>").join("") +
               '<div style="font-size:12px;color:#8fa5c9;font-weight:600">عدد عمليات السحب المسجلة: ' + S.withdrawals.length + " عملية</div>"
             : '') + "</article>" : "") + "</div>" +
-          '<div class="sec-head"><h2>صور تقفيل الورديات المقفلة</h2><span class="rule"></span></div>' +
+          '<div class="sec-head"><h2>صور إغلاق الورديات المقفلة</h2><span class="rule"></span></div>' +
           (() => {
             const closedVisible = S.shifts.filter(sh => sh.status === "closed" && canViewClosePhotos(sh))
               .slice().sort((a, b) => a.date === b.date ? (Number(b.serial) || 0) - (Number(a.serial) || 0) : (a.date < b.date ? 1 : -1)).slice(0, 12);
             if (!closedVisible.length) {
-              return '<div class="card">' + emptyHTML("لا توجد ورديات مقفلة بعد — صور التقفيل (النقدية المعدودة + كشف الإيراد) تظهر هنا بعد تقفيل أول وردية") + "</div>";
+              return '<div class="card">' + emptyHTML("لا توجد ورديات مقفلة بعد — صور الإغلاق (النقدية المعدودة + كشف الإيراد) تظهر هنا بعد إغلاق أول وردية") + "</div>";
             }
             return '<div class="grid-3">' + closedVisible.map(sh =>
               '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3>' + esc(branchById(sh.branchId).name) + ' · وردية ' + sh.type + '</h3>' +
@@ -4879,7 +4879,7 @@ function editCollectionModal(moveId) {
         if (!branches.length) {
           return '<div class="sec-head"><h2>كشف حساب شهري — تسوية الفنادق والكازينو</h2><span class="rule"></span></div>' +
             '<div class="card">' + emptyHTML(S.role === "supervisor"
-              ? "حسابك غير مرتبط بأي فرع بعد — كشوف الحساب تظهر هنا بعد ما المدير يربط حسابك بفرع فندق أو كازينو"
+              ? "حسابك غير مرتبط بأي فرع بعد — كشوف الحساب تظهر هنا بعد أن المدير يربط حسابك بفرع فندق أو كازينو"
               : "لا توجد فروع بعد — أضف فرعاً أولاً لعرض كشف حسابه") + "</div>";
         }
         if (!branches.some(b => b.id === ui.recvStmt.branchId)) {
@@ -5057,7 +5057,7 @@ function editCollectionModal(moveId) {
         };
       }
 
-      /* ============ 7) السواقين والتسويات ============ */
+      /* ============ 7) السائقون والتسويات ============ */
       function driverBalance(d) {
         const due = driverCommissionDue(d.id, "EGP");
         return { due, remaining: due - d.paid - d.advances - d.deductions };
@@ -5084,10 +5084,10 @@ function editCollectionModal(moveId) {
           return "<tr><td class='num'>" + t.date + "</td><td>" + esc(d ? d.name : "—") + "</td><td><span class='pill " + (t.type === "paid" ? "green" : t.type === "advance" ? "amber" : "red") + "'>" + ({ paid: "دفعة عمولة", advance: "سلفة", deduction: "خصم" })[t.type] + "</span></td><td class='num'>" + fmt(t.amount) + " ج.م</td><td>" + esc(t.note || "") + "</td><td>" + esc(t.by) + "</td></tr>";
         }).join("");
         $("#contentRoot").innerHTML =
-          '<h1 class="page-title">السواقين والتسويات</h1>' +
+          '<h1 class="page-title">السائقون والتسويات</h1>' +
           '<div class="toolbar">' + (hasPerm("drivers.manage") ? '<button class="btn btn-gold" data-act="add-driver">+ إضافة سائق</button>' : "") +
-          (hasPerm("drivers.view") ? '<button class="btn btn-ghost" data-act="print-driver-qr-labels">تنزيل نسخة للطباعة (ملصقات QR للسواقين)</button>' : "") + "</div>" +
-          '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr><th>السائق</th><th>الفرع</th><th>رحلات مكتملة</th><th>تقييم العملاء</th><th>عمولات مستحقة · ج.م</th><th>مدفوعة</th><th>سلف</th><th>خصومات</th><th>الباقي المستحق له</th><th>إجراءات</th></tr></thead><tbody>' + (rows || '<tr><td colspan="10">' + (S.role === "supervisor" && !myBranches().length ? "حسابك غير مرتبط بأي فرع بعد — لا يوجد سواقون لعرضهم حتى يربط المدير حسابك بفرع" : (hasPerm("drivers.manage") ? "لا يوجد سواقون بعد — أضف أول سائق من الزر بالأعلى" : "لا يوجد سواقون بعد — إضافة السواقين غير مفتوحة لحسابك — المدير يقدر يفتحها لك من صفحة «المستخدمون والصلاحيات»")) + "</td></tr>") + "</tbody></table></div></div>" +
+          (hasPerm("drivers.view") ? '<button class="btn btn-ghost" data-act="print-driver-qr-labels">تنزيل نسخة للطباعة (ملصقات QR للسائقين)</button>' : "") + "</div>" +
+          '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr><th>السائق</th><th>الفرع</th><th>رحلات مكتملة</th><th>تقييم العملاء</th><th>عمولات مستحقة · ج.م</th><th>مدفوعة</th><th>سلف</th><th>خصومات</th><th>الباقي المستحق له</th><th>إجراءات</th></tr></thead><tbody>' + (rows || '<tr><td colspan="10">' + (S.role === "supervisor" && !myBranches().length ? "حسابك غير مرتبط بأي فرع بعد — لا يوجد سائقون لعرضهم حتى يربط المدير حسابك بفرع" : (hasPerm("drivers.manage") ? "لا يوجد سائقون بعد — أضف أول سائق من الزر بالأعلى" : "لا يوجد سائقون بعد — إضافة السائقين غير مفتوحة لحسابك — المدير يمكنه يفتحها لك من صفحة «المستخدمون والصلاحيات»")) + "</td></tr>") + "</tbody></table></div></div>" +
           '<div class="sec-head"><h2>حركات التسويات</h2><span class="rule"></span></div>' +
           '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>التاريخ</th><th>السائق</th><th>النوع</th><th>المبلغ</th><th>ملاحظات</th><th>سجّلها</th></tr></thead><tbody>' + (txnRows || '<tr><td colspan="6">لا توجد حركات تسوية مسجلة بعد — أي دفعة أو سلفة تُسجَّل من زر «تسوية / دفعة»</td></tr>') + "</tbody></table></div></div>";
         bindCommon();
@@ -5379,7 +5379,7 @@ function qrSvg(text, pixelSize, label) {
         const b = branchById(obj.branchId);
         return b ? b.name : "—";
       }
-      /* تنفيذ هدف QR المعلّق بعد نجاح تسجيل الدخول (أو تغيير كلمة السر
+      /* تنفيذ هدف QR المعلّق بعد نجاح تسجيل الدخول (أو تغيير كلمة المرور
          الإجباري): يمسح الرابط من شريط العنوان حتى لا يتكرر عند التحديث،
          والهدف غير الصالح يظهر برسالة صريحة بدل فتح أي سجل. */
       function consumeQrDeepLink() {
@@ -5682,7 +5682,7 @@ function qrSvg(text, pixelSize, label) {
         const list = Array.from(files || []).slice(0, 10);
         if (!list.length) return;
         if ((files || []).length > 10) {
-          toast("هيترفع أول 10 ملفات فقط في المرة الواحدة", true);
+          toast("سيُرفع أول 10 ملفات فقط في المرة الواحدة", true);
         }
         let done = 0;
         for (const file of list) {
@@ -5869,7 +5869,7 @@ function qrSvg(text, pixelSize, label) {
               }
             } else if (act === "del-violation") {
               carFileConfirm("حذف مخالفة",
-                "هيتحذف قيد المخالفة من ملف السيارة نهائياً، والحذف هيتسجل في سجل التدقيق.",
+                "سيُحذف قيد المخالفة من ملف السيارة نهائياً، والحذف سيُسجَّل في سجل التدقيق.",
                 "نعم، احذف المخالفة", carId,
                 async () => {
                   await carFileMutate("cars.violation_delete", { id: id },
@@ -5881,7 +5881,7 @@ function qrSvg(text, pixelSize, label) {
                 (cf.fuelEntries || []).find(f => f.id === id));
             } else if (act === "del-fuel") {
               carFileConfirm("حذف تعبئة وقود",
-                "هيتحذف قيد التعبئة من سجل الوقود ويتغير حساب الاستهلاك، والحذف هيتسجل في سجل التدقيق.",
+                "سيُحذف قيد التعبئة من سجل الوقود ويتغير حساب الاستهلاك، والحذف سيُسجَّل في سجل التدقيق.",
                 "نعم، احذف التعبئة", carId,
                 async () => {
                   await carFileMutate("cars.fuel_delete", { id: id },
@@ -5889,7 +5889,7 @@ function qrSvg(text, pixelSize, label) {
                 });
             } else if (act === "del-attachment") {
               carFileConfirm("حذف مرفق من ملف السيارة",
-                "هيتحذف الملف من ملف السيارة نهائياً، والحذف هيتسجل في سجل التدقيق.",
+                "سيُحذف الملف من ملف السيارة نهائياً، والحذف سيُسجَّل في سجل التدقيق.",
                 "نعم، احذف المرفق", carId,
                 async () => {
                   await carFileMutate("cars.file_delete", { id: id },
@@ -6080,7 +6080,7 @@ function qrSvg(text, pixelSize, label) {
       function qrLabelsSheetHTML(kind, list) {
         return '<div style="text-align:center;margin-bottom:14px">' +
           '<div style="font-size:20px;font-weight:900">ملصقات QR — ' +
-          (kind === "car" ? "العربيات" : "السواقين") + "</div>" +
+          (kind === "car" ? "السيارات" : "السائقين") + "</div>" +
           '<div style="font-size:12px;color:#444;font-weight:700">قصّ كل ملصق والصقه على العربية أو سلّمه للسائق — المسح يفتح سجلّه بعد تسجيل الدخول</div></div>' +
           '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px">' +
           list.map(o => qrLabelHTML(kind, o)).join("") + "</div>";
@@ -6094,15 +6094,15 @@ function qrSvg(text, pixelSize, label) {
           ? S.cars.filter(c => qrInScope("car", c))
           : S.drivers.filter(d => qrInScope("driver", d));
         if (!pool.length) {
-          toast(kind === "car" ? "لا توجد سيارات في نطاقك لطباعة ملصقاتها" : "لا يوجد سواقون في نطاقك لطباعة ملصقاتهم", true);
+          toast(kind === "car" ? "لا توجد سيارات في نطاقك لطباعة ملصقاتها" : "لا يوجد سائقون في نطاقك لطباعة ملصقاتهم", true);
           return;
         }
         showPrintSheet(qrLabelsSheetHTML(kind, pool),
-          kind === "car" ? "ملصقات QR — العربيات" : "ملصقات QR — السواقين",
+          kind === "car" ? "ملصقات QR — السيارات" : "ملصقات QR — السائقين",
           { fileBase: "travitell-qr-labels-" + kind + "-" + TODAY });
       }
 
-      /* ============ 8) العربيات والصيانة ============ */
+      /* ============ 8) السيارات والصيانة ============ */
       function carProfit(car) {
         const ms = closedMoves(S.movements.filter(m => m.carId === car.id && (m.currency || "EGP") === "EGP"));
         const rev = ms.reduce((a, m) => a + (Number(m.price) || 0), 0);
@@ -6170,11 +6170,11 @@ function qrSvg(text, pixelSize, label) {
             const outInfo = carOutInfo(c);
             const outHTML = outInfo.isOut && c.baseStatus !== "maintenance"
               ? '<div style="margin-top:5px;display:flex;gap:4px;flex-wrap:wrap">' +
-                '<span class="pill red">بره' +
+                '<span class="pill red">خارج الفرع' +
                 (outInfo.lastLocation ? " — آخر موقع: " + esc(outInfo.lastLocation) : "") +
                 "</span>" +
                 (outInfo.chainCount > 1
-                  ? '<span class="pill blue">سلسلة ' + arDigits(outInfo.chainCount) + " أوردرات</span>"
+                  ? '<span class="pill blue">سلسلة ' + arDigits(outInfo.chainCount) + " طلبات</span>"
                   : "") +
                 (outInfo.move && isCarriedMove(outInfo.move)
                   ? '<span class="pill ' + (isOverdueMove(outInfo.move) ? "red" : "amber") +
@@ -6182,9 +6182,9 @@ function qrSvg(text, pixelSize, label) {
                 "</div>"
               : "";
             const chainAction = isMaint ? "" : outInfo.open
-              ? "<button class='mini-btn' disabled title='السيارة في حركة مفتوحة'>أوردر جديد من بره</button>"
+              ? "<button class='mini-btn' disabled title='السيارة في حركة مفتوحة'>طلب جديد من موقع العميل</button>"
               : outInfo.outside
-                ? "<button class='mini-btn' data-act='chain-move' data-id='" + outInfo.outside.id + "'>أوردر جديد من بره</button>"
+                ? "<button class='mini-btn' data-act='chain-move' data-id='" + outInfo.outside.id + "'>طلب جديد من موقع العميل</button>"
                 : "";
             const oil = c.oilDue || { status: "unknown", dueKm: null, remainingKm: null };
             const oilCell = c.serviceEvery > 0
@@ -6212,14 +6212,14 @@ function qrSvg(text, pixelSize, label) {
                 : "<button class='mini-btn danger' data-act='car-status' data-id='" + c.id + "'>إرسال للصيانة</button>")) + "</div></td></tr>";
           }).join("");
           const emptyCars = isMaint
-            ? "لا توجد سيارات مسجلة بعد — إضافة السيارات غير مفتوحة لحسابك — المدير يقدر يفتحها لك من صفحة «المستخدمون والصلاحيات»"
+            ? "لا توجد سيارات مسجلة بعد — إضافة السيارات غير مفتوحة لحسابك — المدير يمكنه يفتحها لك من صفحة «المستخدمون والصلاحيات»"
             : (S.role === "supervisor" && !myBranches().length
               ? "حسابك غير مرتبط بأي فرع بعد — لا توجد سيارات لعرضها حتى يربط المدير حسابك بفرع"
               : (hasPerm("cars.manage")
                 ? "لا توجد سيارات بعد — أضف أول سيارة من الزر بالأعلى"
-                : "لا توجد سيارات بعد — إضافة السيارات غير مفتوحة لحسابك — المدير يقدر يفتحها لك من صفحة «المستخدمون والصلاحيات»"));
+                : "لا توجد سيارات بعد — إضافة السيارات غير مفتوحة لحسابك — المدير يمكنه يفتحها لك من صفحة «المستخدمون والصلاحيات»"));
           body = '<div class="toolbar">' + (hasPerm("cars.manage") ? '<button class="btn btn-gold" data-act="add-car">+ إضافة سيارة</button>' : "") +
-            (hasPerm("cars.view") ? '<button class="btn btn-ghost" data-act="print-car-qr-labels">تنزيل نسخة للطباعة (ملصقات QR للعربيات)</button>' : "") + (isMaint ? '<span style="font-size:12.5px;color:var(--muted);font-weight:700">البيانات المالية مخفية</span>' : '') + "</div>" +
+            (hasPerm("cars.view") ? '<button class="btn btn-ghost" data-act="print-car-qr-labels">تنزيل نسخة للطباعة (ملصقات QR للسيارات)</button>' : "") + (isMaint ? '<span style="font-size:12.5px;color:var(--muted);font-weight:700">البيانات المالية مخفية</span>' : '') + "</div>" +
             '<div class="card"><div class="tbl-wrap"><table class="wide"><thead><tr><th>السيارة</th><th>الفرع</th><th>الحالة</th><th>العداد الحالي</th><th>تغيير الزيت / الصيانة الدورية</th><th>انتهاء الترخيص</th><th>انتهاء التأمين</th>' + (isMaint ? "" : "<th>إيراد منذ البداية · ج.م</th><th>تكاليف منذ البداية · ج.م</th><th>الربحية منذ البداية</th>") + '<th>إجراءات</th></tr></thead><tbody>' + (rows || '<tr><td colspan="' + (isMaint ? 8 : 11) + '">' + emptyCars + "</td></tr>") + "</tbody></table></div></div>";
         } else if (tab === "schedules") {
           if (!canViewMaint) {
@@ -6265,7 +6265,7 @@ function qrSvg(text, pixelSize, label) {
           }
         } else {
           if (!canViewMaint) {
-            body = '<div class="card">' + emptyHTML("عرض الصيانة غير مفتوح لحسابك — المدير يقدر يفتح صلاحية «عرض الصيانة» لك من صفحة «المستخدمون والصلاحيات»") + "</div>";
+            body = '<div class="card">' + emptyHTML("عرض الصيانة غير مفتوح لحسابك — المدير يمكنه يفتح صلاحية «عرض الصيانة» لك من صفحة «المستخدمون والصلاحيات»") + "</div>";
           } else {
             const rows = S.maintenance.filter(x => { const c = carById(x.carId); return c && (isMaint || inMyScope(c.branchId)); }).slice().sort((a, b) => a.date < b.date ? 1 : -1).map(x => {
               const c = carById(x.carId);
@@ -6288,8 +6288,8 @@ function qrSvg(text, pixelSize, label) {
           }
         }
         $("#contentRoot").innerHTML =
-          '<h1 class="page-title">العربيات والصيانة</h1>' +
-          '<div class="chips" style="margin-bottom:14px"><button class="chip' + (tab === "cars" ? " on" : "") + '" data-tab="cars">قائمة العربيات</button>' +
+          '<h1 class="page-title">السيارات والصيانة</h1>' +
+          '<div class="chips" style="margin-bottom:14px"><button class="chip' + (tab === "cars" ? " on" : "") + '" data-tab="cars">قائمة السيارات</button>' +
           (canViewMaint ? '<button class="chip' + (tab === "schedules" ? " on" : "") + '" data-tab="schedules">جدول الصيانة التنبؤية</button>' : "") +
           (canViewMaint ? '<button class="chip' + (tab === "maint" ? " on" : "") + '" data-tab="maint">سجل الصيانة</button>' : "") +
           "</div>" + body;
@@ -6497,12 +6497,12 @@ function qrSvg(text, pixelSize, label) {
           const revC = orders.reduce((a, m) => a + paymentsOf(m).filter(p => p.method === "casino" && p.casino_code === code).reduce((x, p) => x + p.amount, 0), 0);
           const due = S.receivables.filter(r => r.party === "كازينو " + code && (!bs || bs.has(recvBranchId(r)) || bs.has(r.branchId))).filter(r => recvRemaining(r) > 0).reduce((a, r) => a + recvRemaining(r), 0);
           return '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3 style="font-family:Changa,sans-serif;letter-spacing:1px">' + code + '</h3><div class="sup">ائتمان كازينو — تحديد الفرع إجباري</div></div><span class="pill blue">ائتمان كازينو</span></div>' +
-            '<div class="branch-stats"><div class="bs"><div class="v num">' + orders.length + '</div><div class="t">أوردر اليوم</div></div><div class="bs"><div class="v num">' + fmt(revC) + '</div><div class="t">قيمة أوردرات اليوم</div></div><div class="bs"><div class="v num">' + fmt(due) + '</div><div class="t">مستحقات متبقية · ج.م</div></div></div></article>';
+            '<div class="branch-stats"><div class="bs"><div class="v num">' + orders.length + '</div><div class="t">طلب اليوم</div></div><div class="bs"><div class="v num">' + fmt(revC) + '</div><div class="t">قيمة طلبات اليوم</div></div><div class="bs"><div class="v num">' + fmt(due) + '</div><div class="t">مستحقات متبقية · ج.م</div></div></div></article>';
         }).join("");
         $("#contentRoot").innerHTML =
           '<h1 class="page-title">إدارة الفروع</h1>' +
           (isOwner() ? '<div class="toolbar"><button class="btn btn-gold" data-act="add-branch">+ إضافة فرع</button></div>' : "") +
-          (myBranches().length ? '<div class="grid-3">' + cards + "</div>" : '<div class="card">' + emptyHTML(S.role === "supervisor" ? "حسابك غير مرتبط بأي فرع بعد — المدير (المالك) لازم يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات» أولاً" : "لا توجد فروع بعد — أضف أول فرع من الزر بالأعلى") + "</div>") +
+          (myBranches().length ? '<div class="grid-3">' + cards + "</div>" : '<div class="card">' + emptyHTML(S.role === "supervisor" ? "حسابك غير مرتبط بأي فرع بعد — المدير (المالك) يجب يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات» أولاً" : "لا توجد فروع بعد — أضف أول فرع من الزر بالأعلى") + "</div>") +
           '<div class="sec-head"><h2>فروع الكازينو</h2><span class="rule"></span></div>' +
           '<div class="grid-3" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr))">' + casinoCards + "</div>";
         bindCommon();
@@ -6666,7 +6666,7 @@ function qrSvg(text, pixelSize, label) {
           body += '<div class="card">' + emptyHTML("جارٍ حساب الربحية من الخادم…") + "</div>";
         } else if (d && d.scopeEmpty) {
           body += '<div class="card">' + emptyHTML(
-            "حسابك غير مرتبط بأي فرع بعد — الربحية تظهر هنا بعد ما المدير يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات»") + "</div>";
+            "حسابك غير مرتبط بأي فرع بعد — الربحية تظهر هنا بعد أن المدير يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات»") + "</div>";
         } else if (d && !d.hasData) {
           body += '<div class="card">' + emptyHTML(
             "لا توجد حركات مقفلة ولا مصروفات ولا صيانة مسجلة في الفترة من " + d.from +
@@ -7073,7 +7073,7 @@ function qrSvg(text, pixelSize, label) {
           body += '<div class="card">' + emptyHTML("جارٍ حساب توقع الطلب من الخادم…") + "</div>";
         } else if (d && d.scopeEmpty) {
           body += '<div class="card">' + emptyHTML(
-            "حسابك غير مرتبط بأي فرع بعد — توقع الطلب يظهر هنا بعد ما المدير يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات»") + "</div>";
+            "حسابك غير مرتبط بأي فرع بعد — توقع الطلب يظهر هنا بعد أن المدير يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات»") + "</div>";
         } else if (d && unit) {
           let peakText = "—";
           if (unit.peakSlots && unit.peakSlots.length) {
@@ -7132,7 +7132,7 @@ function qrSvg(text, pixelSize, label) {
       /* ============ تقرير الصباح (ميزة 12) ============
          التجميع كله على الخادم (reports.morning): إيراد ورحلات وحضور
          يوم التقرير المختار (الافتراضي أمس)، ولقطة حالية للعهدة
-         والخزنة والمستحقات والتنبيهات وحجوزات اليوم والسيارات البره.
+         والخزنة والمستحقات والتنبيهات وحجوزات اليوم والسيارات خارج الفرع.
          الصفحة بصلاحية reports.view، والمشرف في نطاق فروعه، ومسؤول
          الصيانة لا يراها أصلاً (والخادم يرفضه أيضاً). كل قسم يحترم
          صلاحية عرضه الخاصة، ورصيد الخزنة للمالك فقط. مشاركة واتساب
@@ -7421,11 +7421,11 @@ function qrSvg(text, pixelSize, label) {
       }
       function morningCarsOutHTML(d) {
         const fleet = d.carsOut;
-        if (!fleet.available) return morningUnavailableHTML("سيارات بره الآن");
+        if (!fleet.available) return morningUnavailableHTML("سيارات خارج الفرع الآن");
         let rows = fleet.out.map(o => {
           let expected = "غير مسجل";
           if (o.expectedReturnAt) expected = o.expectedReturnAt.slice(11, 16);
-          let state = '<span class="pill blue">بره الآن</span>';
+          let state = '<span class="pill blue">خارج الفرع الآن</span>';
           if (o.overdue) {
             state = '<span class="pill red">متأخرة عن الرجوع المتوقع بـ' +
               fmt(o.overdueMinutes) + " دقيقة</span>";
@@ -7438,11 +7438,11 @@ function qrSvg(text, pixelSize, label) {
             "</td></tr>";
         }).join("");
         if (!rows) {
-          rows = '<tr><td colspan="7">لا توجد سيارات بره الآن — كل السيارات المتاحة في فروعها</td></tr>';
+          rows = '<tr><td colspan="7">لا توجد سيارات خارج الفرع الآن — كل السيارات المتاحة في فروعها</td></tr>';
         }
         return '<div class="card" style="margin-top:16px"><div class="card-h">' +
-          "<h3>سيارات بره الآن</h3>" +
-          '<span class="pill blue">' + fmt(fleet.summary.out) + " بره</span>" +
+          "<h3>سيارات خارج الفرع الآن</h3>" +
+          '<span class="pill blue">' + fmt(fleet.summary.out) + " خارج الفرع</span>" +
           '<span class="pill green">' + fmt(fleet.summary.available) + " متاحة</span>" +
           '<span class="pill amber">' + fmt(fleet.summary.maintenance) + " في الصيانة</span></div>" +
           '<div class="tbl-wrap"><table class="wide"><thead><tr><th>السيارة</th>' +
@@ -7504,8 +7504,8 @@ function qrSvg(text, pixelSize, label) {
         const list = morningCarriedList(d);
         if (!list.length) return "";
         const rows = list.map(x => {
-          const age = x.hoursOut == null ? "بره"
-            : "بره من " + fmt(x.hoursOut >= 10 ? Math.round(x.hoursOut)
+          const age = x.hoursOut == null ? "خارج الفرع"
+            : "خارج الفرع منذ " + fmt(x.hoursOut >= 10 ? Math.round(x.hoursOut)
                 : Math.round(x.hoursOut * 10) / 10) + " ساعة";
           return "<tr" + (x.overdue ? ' class="overdue-row"' : "") + "><td><b>" +
             esc(x.plate) + "</b></td><td>" + esc(x.driverName) + "</td><td>" +
@@ -7515,13 +7515,13 @@ function qrSvg(text, pixelSize, label) {
             (x.overdue ? " · متأخرة" : "") + "</td></tr>";
         }).join("");
         return '<div class="card" style="margin-top:16px;border:1px solid color-mix(in srgb,var(--red) 45%,transparent)">' +
-          '<div class="card-h"><h3>حركات مرحّلة بره</h3>' +
+          '<div class="card-h"><h3>حركات مرحّلة خارج الفرع</h3>' +
           '<span class="pill red">' + list.length + "</span>" +
           (list.some(x => x.overdue)
             ? '<span class="pill red">متأخرة أكثر من 12 ساعة: ' +
               list.filter(x => x.overdue).length + "</span>" : "") +
           '</div><div class="tbl-wrap"><table class="wide"><thead><tr>' +
-          "<th>السيارة</th><th>السائق</th><th>الفرع</th><th>آخر موقع</th><th>المدة بره</th>" +
+          "<th>السيارة</th><th>السائق</th><th>الفرع</th><th>آخر موقع</th><th>مدة الخروج</th>" +
           "</tr></thead><tbody>" + rows + "</tbody></table></div></div>";
       }
       function morningShareHTML(d) {
@@ -7529,10 +7529,10 @@ function qrSvg(text, pixelSize, label) {
         const carried = morningCarriedList(d);
         let shareText = d.shareText;
         if (carried.length && !shareText.includes("مرحّلة")) {
-          shareText += "\nحركات مرحّلة بره (" + carried.length + "):\n" +
+          shareText += "\nحركات مرحّلة خارج الفرع (" + carried.length + "):\n" +
             carried.map(x => "- " + x.plate + " · " + x.driverName +
               (x.lastLocation ? " · آخر موقع: " + x.lastLocation : "") +
-              (x.hoursOut != null ? " · بره من " + fmt(Math.round(x.hoursOut)) + " ساعة" : "") +
+              (x.hoursOut != null ? " · خارج الفرع منذ " + fmt(Math.round(x.hoursOut)) + " ساعة" : "") +
               (x.overdue ? " · متأخرة" : "")).join("\n");
         }
         return '<div class="card" style="margin-top:16px"><div class="card-h">' +
@@ -7588,15 +7588,15 @@ function qrSvg(text, pixelSize, label) {
         const carriedList = morningCarriedList(d);
         if (carriedList.length) {
           carriedRows = carriedList.map(x =>
-            "<tr><td>مرحّلة بره — " + esc(x.plate) + " · " + esc(x.driverName) +
+            "<tr><td>مرحّلة خارج الفرع — " + esc(x.plate) + " · " + esc(x.driverName) +
             (x.lastLocation ? " · آخر موقع: " + esc(x.lastLocation) : "") +
             "</td><td>" + (x.hoursOut != null
-              ? "بره من " + fmt(Math.round(x.hoursOut)) + " ساعة" : "بره") +
+              ? "خارج الفرع منذ " + fmt(Math.round(x.hoursOut)) + " ساعة" : "خارج الفرع") +
             (x.overdue ? " · متأخرة" : "") + "</td></tr>").join("");
         }
         let carsLine = "";
         if (d.carsOut.available) {
-          carsLine = "<tr><td>سيارات بره الآن</td><td>" +
+          carsLine = "<tr><td>سيارات خارج الفرع الآن</td><td>" +
             fmt(d.carsOut.summary.out) + " (متأخرة عن الرجوع المتوقع " +
             fmt(d.carsOut.summary.overdue) + ")</td></tr>";
         }
@@ -7638,7 +7638,7 @@ function qrSvg(text, pixelSize, label) {
           body += '<div class="card">' + emptyHTML("جارٍ إنشاء تقرير الصباح من الخادم…") + "</div>";
         } else if (d && d.scopeEmpty) {
           body += '<div class="card">' + emptyHTML(
-            "حسابك غير مرتبط بأي فرع بعد — تقرير الصباح يظهر هنا بعد ما المدير يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات»") + "</div>";
+            "حسابك غير مرتبط بأي فرع بعد — تقرير الصباح يظهر هنا بعد أن المدير يربط حسابك بفرع من صفحة «المستخدمون والصلاحيات»") + "</div>";
         } else if (d) {
           let custodyKpi = "—";
           if (d.custody.available) custodyKpi = morningBalancesText(d.custody.totals);
@@ -7663,7 +7663,7 @@ function qrSvg(text, pixelSize, label) {
             fmt(d.alerts.totalAvailable) + "</div></div></div>" +
             '<div class="kpi"><div><div class="t">حجوزات اليوم القائمة</div><div class="v num">' +
             esc(bookingsKpi) + "</div></div></div>" +
-            '<div class="kpi"><div><div class="t">سيارات بره الآن</div><div class="v num">' +
+            '<div class="kpi"><div><div class="t">سيارات خارج الفرع الآن</div><div class="v num">' +
             esc(carsKpi) + "</div></div></div>" +
             "</div>" +
             '<div style="height:16px"></div>' +
@@ -7704,9 +7704,9 @@ function qrSvg(text, pixelSize, label) {
 
       /* ============ 11) المستخدمون والصلاحيات ============ */
       const ROLE_INFO = [
-        { id: "owner", name: "المالك / المدير", desc: "صلاحيات كاملة على كل الفروع", perms: ["كل الصفحات والتقارير لكل الفروع", "السحب من العهدة إلى الخزنة ورؤية رصيدها وسجل سحوباتها", "تعديل كشوف الورديات المقفلة (بسبب مسجل)", "إدارة الفروع وقواعد الدفع والمستخدمين وربط المشرفين بالفروع وإعدادات العمولة", "إضافة وتعديل السيارات والسواقين مقفولة افتراضياً عن غيره — ويقدر يفتحها أو يقفل أي صلاحية لأي شخص بعينه من زر «الصلاحيات»"] },
-        { id: "supervisor", name: "مشرف", desc: "مرتبط بفرع أو أكثر — يرى بيانات فروعه فقط", perms: ["يفتح ورديات باسمه هو فقط في فروعه المرتبطة، والمشرف المسؤول يُحدَّد إجبارياً عند الفتح", "يضيف ويقفل حركات وردياته هو فقط — ورديات مشرف آخر للعرض فقط", "يعدّل عمولات ومصروفات وردياته المفتوحة فقط وبسبب مسجل — ولا يحذف أي قيد", "يسلّم العهدة لمشرف الوردية التالية بالاسم ويأكّد استلام ما سُلّم له", "لا يرى فروعاً أخرى ولا المستخدمين ولا الإعدادات ولا رصيد الخزنة ولا يسحب منها — دي صلاحيات مالك لا تُفتح لغيره", "لا يضيف سيارات ولا سواقين افتراضياً — المدير يقدر يفتحها له هو شخصياً من زر «الصلاحيات»، وكل صلاحية ممكن تتفتح أو تتقفل له بعينه"] },
-        { id: "maintenance", name: "مسؤول الصيانة", desc: "قسم العربيات والصيانة فقط", perms: ["يرى صفحة العربيات والصيانة فقط — أي صفحة أخرى ممنوعة برسالة واضحة", "تسجيل الصيانة وتكاليفها ومواعيدها وإرسال السيارات للصيانة وإنهاؤها", "لا يرى أي أرقام مالية: لا إيراد ولا ربحية ولا عهدة ولا مستحقات"] }
+        { id: "owner", name: "المالك / المدير", desc: "صلاحيات كاملة على كل الفروع", perms: ["كل الصفحات والتقارير لكل الفروع", "السحب من العهدة إلى الخزنة ورؤية رصيدها وسجل سحوباتها", "تعديل كشوف الورديات المقفلة (بسبب مسجل)", "إدارة الفروع وقواعد الدفع والمستخدمين وربط المشرفين بالفروع وإعدادات العمولة", "إضافة وتعديل السيارات والسائقين مقفولة افتراضياً عن غيره — ويمكنه يفتحها أو يقفل أي صلاحية لأي شخص بعينه من زر «الصلاحيات»"] },
+        { id: "supervisor", name: "مشرف", desc: "مرتبط بفرع أو أكثر — يرى بيانات فروعه فقط", perms: ["يفتح ورديات باسمه هو فقط في فروعه المرتبطة، والمشرف المسؤول يُحدَّد إجبارياً عند الفتح", "يضيف ويقفل حركات وردياته هو فقط — ورديات مشرف آخر للعرض فقط", "يعدّل عمولات ومصروفات وردياته المفتوحة فقط وبسبب مسجل — ولا يحذف أي قيد", "يسلّم العهدة لمشرف الوردية التالية بالاسم ويأكّد استلام ما سُلّم له", "لا يرى فروعاً أخرى ولا المستخدمين ولا الإعدادات ولا رصيد الخزنة ولا يسحب منها — دي صلاحيات مالك لا تُفتح لغيره", "لا يضيف سيارات ولا سائقين افتراضياً — المدير يمكنه يفتحها له هو شخصياً من زر «الصلاحيات»، وكل صلاحية ممكن تتفتح أو تتُغلق له بعينه"] },
+        { id: "maintenance", name: "مسؤول الصيانة", desc: "قسم السيارات والصيانة فقط", perms: ["يرى صفحة السيارات والصيانة فقط — أي صفحة أخرى ممنوعة برسالة واضحة", "تسجيل الصيانة وتكاليفها ومواعيدها وإرسال السيارات للصيانة وإنهاؤها", "لا يرى أي أرقام مالية: لا إيراد ولا ربحية ولا عهدة ولا مستحقات"] }
       ];
       RENDER.users = function () {
         const cards = ROLE_INFO.map(r => '<article class="card branch"><div class="branch-top"><div style="flex:1"><h3>' + r.name + '</h3><div class="sup">' + r.desc + "</div></div>" +
@@ -7735,7 +7735,7 @@ function qrSvg(text, pixelSize, label) {
           (isOwner() ? '<div class="toolbar"><button class="btn btn-gold" data-act="add-user">+ إضافة مستخدم</button></div>' : "") +
           '<div class="grid-3">' + cards + "</div>" +
           '<div class="sec-head"><h2>حسابات المستخدمين</h2><span class="rule"></span></div>' +
-          '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>المستخدم</th><th>اسم المستخدم</th><th>الدور</th><th>النطاق — الفروع المرتبطة</th><th>كلمة السر</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>' +
+          '<div class="card"><div class="tbl-wrap"><table><thead><tr><th>المستخدم</th><th>اسم المستخدم</th><th>الدور</th><th>النطاق — الفروع المرتبطة</th><th>كلمة المرور</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>' +
           (users.length ? users.map(u => "<tr><td><b>" + esc(u.name) + "</b></td><td><span dir='ltr' style='font-weight:700'>" + esc(u.username || "—") + "</span></td><td>" + esc(u.roleLbl) + "</td><td>" + (u.role === "supervisor" && !(u.branchIds || []).length ? '<span class="pill red">غير مرتبط بفرع بعد — لا يستطيع فتح وردية</span>' : esc(scopeText(u))) + '</td><td><span class="pill ' + (String(u.passStatus || "").includes("مؤقت") || String(u.passStatus || "").includes("تغيير") ? "amber" : "green") + '">' + esc(u.passStatus || "—") + '</span></td><td><span class="pill ' + (u.status === "نشط" ? "green" : "red") + '">' + esc(u.status) + "</span></td>" +
             "<td>" + (isOwner() ? '<button class="mini-btn" data-act="user-permissions" data-id="' + u.id + '">الصلاحيات</button> ' + (u.role === "supervisor" ? '<button class="mini-btn" data-act="assign-branch" data-id="' + u.id + '">ربط بفروع</button> ' : '') + '<button class="mini-btn" data-act="edit-user" data-id="' + u.id + '">تعديل الدور</button> <button class="mini-btn" data-act="reset-pass" data-id="' + u.id + '">كلمة سر جديدة</button> <button class="mini-btn" data-act="toggle-user" data-id="' + u.id + '">' + (u.status === "نشط" ? "إيقاف" : "تفعيل") + '</button>' : "—") + "</td></tr>").join("") : '<tr><td colspan="7">لا يوجد مستخدمون مضافون بعد — أضف أول مستخدم من الزر بالأعلى</td></tr>') +
           "</tbody></table></div></div>" + devicesSection;
@@ -7923,7 +7923,7 @@ function qrSvg(text, pixelSize, label) {
       "use strict";
       /* ============ نماذج الإضافة ============ */
       function addCarModal() {
-        if (!hasPerm("cars.manage")) { toast("إضافة السيارات غير مفتوحة لحسابك — المدير يقدر يفتحها لك شخصياً", true); return; }
+        if (!hasPerm("cars.manage")) { toast("إضافة السيارات غير مفتوحة لحسابك — المدير يمكنه يفتحها لك شخصياً", true); return; }
         if (!myBranches().length) { toast("لا توجد فروع بعد — أضف فرعاً أولاً من صفحة إدارة الفروع", true); goto("branches"); return; }
         openModal(modalHead("إضافة سيارة") +
           '<form id="carForm"><div class="modal-b"><div class="form-grid">' +
@@ -7949,7 +7949,7 @@ function qrSvg(text, pixelSize, label) {
         };
       }
       function addDriverModal() {
-        if (!hasPerm("drivers.manage")) { toast("إضافة السواقين غير مفتوحة لحسابك — المدير يقدر يفتحها لك شخصياً", true); return; }
+        if (!hasPerm("drivers.manage")) { toast("إضافة السائقين غير مفتوحة لحسابك — المدير يمكنه يفتحها لك شخصياً", true); return; }
         if (!myBranches().length) { toast("لا توجد فروع بعد — أضف فرعاً أولاً من صفحة إدارة الفروع", true); goto("branches"); return; }
         openModal(modalHead("إضافة سائق") +
           '<form id="drvForm"><div class="modal-b"><div class="form-grid">' +
@@ -8172,7 +8172,7 @@ function qrSvg(text, pixelSize, label) {
         const st = ATT.status, canCheck = hasPerm("attendance.checkin");
         const isMgr = isOwner() || S.role === "supervisor" || hasPerm("attendance.manage");
         const pos = ATT.pos, near = pos ? attNearest(pos) : null;
-        const nearTxt = !pos ? (ATT.posErr || "دوس «حدّد موقعي» أو سجل مباشرة والنظام هيحدد موقعك")
+        const nearTxt = !pos ? (ATT.posErr || "اضغط «حدّد موقعي» أو سجل مباشرة والنظام سيحدد موقعك")
           : near ? "أقرب فرع: " + near.branch.name + " — على بعد " + fmt(Math.round(near.d)) + " متر" +
               (near.d <= (near.branch.geofenceRadiusM || 200) ? " — داخل النطاق" : " — خارج النطاق (" + (near.branch.geofenceRadiusM || 200) + " متر)")
             : "لم يتم تحديد موقع أي فرع بعد — سيُرسل التسجيل للاعتماد حتى يحدد المدير مواقع الفروع";
@@ -8265,7 +8265,7 @@ function qrSvg(text, pixelSize, label) {
             '<input type="checkbox" id="attSelfieReq"' + (st.selfieRequired ? " checked" : "") +
             ' style="width:20px;height:20px" /> الصورة إجبارية عند الحضور والانصراف</label>' +
             '<button class="btn btn-blue" id="attSetBtn">حفظ إعدادات الحضور</button></div>' +
-            '<div style="color:var(--muted);font-size:12.5px;font-weight:700;margin-top:8px">صور السيلفي بتظهر للإدارة فقط</div></div></div>';
+            '<div style="color:var(--muted);font-size:12.5px;font-weight:700;margin-top:8px">صور السيلفي تظهر للإدارة فقط</div></div></div>';
         }
         el.innerHTML = myCard + board + pending + monthly + ownerTools;
         bindCommon();
@@ -8284,8 +8284,8 @@ function qrSvg(text, pixelSize, label) {
             let reason = "";
             if (near && near.d > (near.branch.geofenceRadiusM || 200)) {
               reason = prompt("أنت خارج نطاق " + near.branch.name + " (على بعد " + Math.round(near.d) +
-                " متر). اكتب سبب التسجيل من هنا — هيتبعت للاعتماد:");
-              if (!reason || !reason.trim()) { toast("لازم تكتب سبب التسجيل خارج النطاق", true); ATT.busy = false; attRender(); return; }
+                " متر). اكتب سبب التسجيل من هنا — سيُرسَل للاعتماد:");
+              if (!reason || !reason.trim()) { toast("يجب كتابة سبب التسجيل خارج النطاق", true); ATT.busy = false; attRender(); return; }
             }
             let photo = "";
             if (ATT.status && ATT.status.selfieRequired) {
@@ -8426,7 +8426,7 @@ function qrSvg(text, pixelSize, label) {
         $("#abForm").onsubmit = async e => {
           e.preventDefault();
           const ids = $$(".abBranchCk").filter(c => c.checked).map(c => c.value);
-          if (!ids.length) { toast("المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ", true); return; }
+          if (!ids.length) { toast("المشرف يجب أن يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ", true); return; }
           const res = await mutate("users.assign_branches", { user_id: u.id, branch_ids: ids }, "حُفظ ربط المشرف " + u.name + " بالفروع");
           if (res) { closeModal(); refresh(); }
         };
@@ -8571,12 +8571,12 @@ function qrSvg(text, pixelSize, label) {
           const username = $("#nuUsername").value.trim();
           const password = $("#nuPassword").value;
           if (!/^[a-zA-Z0-9._-]{3,50}$/.test(username)) return fieldErr($("#nuUsername"), "اسم مستخدم إنجليزي 3 أحرف على الأقل (حروف/أرقام/._-)");
-          if (password.length < 8) return fieldErr($("#nuPassword"), "كلمة السر المؤقتة لازم تكون 8 أحرف على الأقل");
+          if (password.length < 8) return fieldErr($("#nuPassword"), "كلمة المرور المؤقتة يجب أن تكون 8 أحرف على الأقل");
           const branchIds = role === "supervisor" ? $$(".nuBranchCk").filter(c => c.checked).map(c => c.value) : [];
-          if (role === "supervisor" && !branchIds.length) return toast("المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل إضافة المستخدم", true);
+          if (role === "supervisor" && !branchIds.length) return toast("المشرف يجب أن يرتبط بفرع واحد على الأقل — اختر فرعاً قبل إضافة المستخدم", true);
           const payload = { name, username, password, role, branch_ids: branchIds };
           if (role !== "owner") payload.permissions = collectPerms("nu");
-          const res = await mutate("users.create", payload, "أُضيف المستخدم " + name + " — يدخل باسم المستخدم وكلمة السر المؤقتة ويغيّرها عند أول دخول");
+          const res = await mutate("users.create", payload, "أُضيف المستخدم " + name + " — يدخل باسم المستخدم وكلمة المرور المؤقتة ويغيّرها عند أول دخول");
           if (res) { closeModal(); refresh(); }
         };
       }
@@ -8599,7 +8599,7 @@ function qrSvg(text, pixelSize, label) {
           if (!name) return fieldErr($("#euName"), "اسم الموظف مطلوب");
           const role = $("#euRole").value;
           const branchIds = role === "supervisor" ? $$(".euBranchCk").filter(c => c.checked).map(c => c.value) : [];
-          if (role === "supervisor" && !branchIds.length) return toast("المشرف لازم يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ", true);
+          if (role === "supervisor" && !branchIds.length) return toast("المشرف يجب أن يرتبط بفرع واحد على الأقل — اختر فرعاً قبل الحفظ", true);
           const res = await mutate("users.update", { user_id: u.id, name, role, branch_ids: branchIds }, "حُفظت تعديلات المستخدم " + name);
           if (res) { closeModal(); refresh(); }
         };
@@ -8607,12 +8607,12 @@ function qrSvg(text, pixelSize, label) {
       function resetPassModal(uid) {
         const u = S.users.find(x => x.id === uid); if (!u) return;
         openModal(modalHead("كلمة سر جديدة — " + u.name) +
-          '<form id="rpwForm"><div class="modal-b"><div class="field"><label>كلمة السر المؤقتة (8 أحرف على الأقل)</label><input id="rpwPass" type="password" dir="ltr" /><span class="err"></span></div></div>' +
-          '<div class="modal-f"><button type="submit" class="btn btn-gold">حفظ كلمة السر</button><button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>');
+          '<form id="rpwForm"><div class="modal-b"><div class="field"><label>كلمة المرور المؤقتة (8 أحرف على الأقل)</label><input id="rpwPass" type="password" dir="ltr" /><span class="err"></span></div></div>' +
+          '<div class="modal-f"><button type="submit" class="btn btn-gold">حفظ كلمة المرور</button><button type="button" class="btn btn-ghost" onclick="closeModal()">إلغاء</button></div></form>');
         $("#rpwForm").onsubmit = async e => {
           e.preventDefault();
           const password = $("#rpwPass").value;
-          if (password.length < 8) return fieldErr($("#rpwPass"), "كلمة السر لازم تكون 8 أحرف على الأقل");
+          if (password.length < 8) return fieldErr($("#rpwPass"), "كلمة المرور يجب أن تكون 8 أحرف على الأقل");
           const res = await mutate("users.reset_password", { user_id: u.id, password }, "اتعيّنت كلمة سر مؤقتة جديدة لـ" + u.name);
           if (res) { closeModal(); refresh(); }
         };
@@ -8626,9 +8626,9 @@ function qrSvg(text, pixelSize, label) {
         document.addEventListener("click", e => {
           const cp = e.target.closest("[data-close-photo]");
           if (cp) {
-            openModal(modalHead(cp.dataset.closePhotoLabel || "صورة تقفيل الوردية", "الصورة للإدارة فقط") +
+            openModal(modalHead(cp.dataset.closePhotoLabel || "صورة إغلاق الوردية", "الصورة للإدارة فقط") +
               '<div class="modal-b" style="text-align:center"><img src="' + cp.src +
-              '" alt="' + esc(cp.dataset.closePhotoLabel || "صورة تقفيل الوردية") + '" style="max-width:100%;border-radius:14px" /></div>' +
+              '" alt="' + esc(cp.dataset.closePhotoLabel || "صورة إغلاق الوردية") + '" style="max-width:100%;border-radius:14px" /></div>' +
               '<div class="modal-f"><button class="btn btn-ghost" onclick="closeModal()">إغلاق</button></div>');
             return;
           }
@@ -8640,18 +8640,18 @@ function qrSvg(text, pixelSize, label) {
           /* حُرّاس صلاحيات مركزية — تُنفَّذ حتى لو ظهر الزر بأي طريقة */
           const ownerOnly = ["add-branch", "edit-branch", "assign-branch", "add-user", "edit-user", "user-permissions", "reset-pass", "toggle-user", "withdraw"];
           if (ownerOnly.includes(act) && !isOwner()) { toast("هذا الإجراء بصلاحية المالك/المدير فقط", true); return; }
-          if ((act === "add-car" || act === "car-status") && !hasPerm("cars.manage")) { toast("إدارة السيارات غير مفتوحة لحسابك — المدير يقدر يفتحها لك شخصياً", true); return; }
-          if (act.startsWith("booking-") && !["booking-view-day", "booking-view-list", "booking-day", "booking-week-prev", "booking-week-next"].includes(act) && !hasPerm("bookings.manage")) { toast("إدارة الحجوزات غير مفتوحة لحسابك — المدير يقدر يفتحها لك شخصياً", true); return; }
-          if (act === "fleet-ping" && !hasPerm("fleet.ping")) { toast("مشاركة موقع الرحلة غير مفتوحة لحسابك — المدير يقدر يفتحها لك شخصياً", true); return; }
-          if ((act === "fleet-tracking" || act === "manifest-tracking") && !hasPerm("movements.manage")) { toast("إنشاء رابط تتبع العميل بصلاحية إدارة الحركات فقط — المدير يقدر يفتحها لك شخصياً", true); return; }
-          if (act === "manifest-rating" && !hasPerm("movements.manage")) { toast("إنشاء رابط تقييم العميل بصلاحية إدارة الحركات فقط — المدير يقدر يفتحها لك شخصياً", true); return; }
-          if (act === "rating-moderate" && (!hasPerm("ratings.manage") || S.role === "maintenance")) { toast("إشراف تعليقات التقييمات غير مفتوح لحسابك — المدير يقدر يفتحه لك شخصياً", true); return; }
-          if (act === "add-driver" && !hasPerm("drivers.manage")) { toast("إدارة السواقين غير مفتوحة لحسابك — المدير يقدر يفتحها لك شخصياً", true); return; }
-          if ((act === "car-qr" || act === "print-car-qr-labels" || act === "car-history") && !hasPerm("cars.view")) { toast("عرض السيارات غير مفتوح لحسابك — المدير يقدر يفتحه لك شخصياً", true); return; }
-          if ((act === "driver-qr" || act === "print-driver-qr-labels" || act === "driver-history") && !hasPerm("drivers.view")) { toast("عرض السائقين غير مفتوح لحسابك — المدير يقدر يفتحه لك شخصياً", true); return; }
-          if ((act === "ack-odometer-alert" || act === "resolve-odometer-alert") && !hasPerm("alerts.manage")) { toast("اعتماد وحل تنبيهات فرق العداد غير مفتوح لحسابك — المدير يقدر يفتحه لك شخصياً", true); return; }
-          if ((act === "review-trip-flag" || act === "dismiss-trip-flag") && !hasPerm("trip_flags.manage")) { toast("مراجعة واستبعاد تنبيهات الرحلات المشبوهة غير مفتوح لحسابك — المدير يقدر يفتحه لك شخصياً", true); return; }
-          if ((act === "approve-device" || act === "block-device") && !hasPerm("devices.manage")) { toast("اعتماد وحظر أجهزة الموظفين غير مفتوح لحسابك — المدير يقدر يفتحه لك شخصياً", true); return; }
+          if ((act === "add-car" || act === "car-status") && !hasPerm("cars.manage")) { toast("إدارة السيارات غير مفتوحة لحسابك — المدير يمكنه يفتحها لك شخصياً", true); return; }
+          if (act.startsWith("booking-") && !["booking-view-day", "booking-view-list", "booking-day", "booking-week-prev", "booking-week-next"].includes(act) && !hasPerm("bookings.manage")) { toast("إدارة الحجوزات غير مفتوحة لحسابك — المدير يمكنه يفتحها لك شخصياً", true); return; }
+          if (act === "fleet-ping" && !hasPerm("fleet.ping")) { toast("مشاركة موقع الرحلة غير مفتوحة لحسابك — المدير يمكنه يفتحها لك شخصياً", true); return; }
+          if ((act === "fleet-tracking" || act === "manifest-tracking") && !hasPerm("movements.manage")) { toast("إنشاء رابط تتبع العميل بصلاحية إدارة الحركات فقط — المدير يمكنه يفتحها لك شخصياً", true); return; }
+          if (act === "manifest-rating" && !hasPerm("movements.manage")) { toast("إنشاء رابط تقييم العميل بصلاحية إدارة الحركات فقط — المدير يمكنه يفتحها لك شخصياً", true); return; }
+          if (act === "rating-moderate" && (!hasPerm("ratings.manage") || S.role === "maintenance")) { toast("إشراف تعليقات التقييمات غير مفتوح لحسابك — المدير يمكنه يفتحه لك شخصياً", true); return; }
+          if (act === "add-driver" && !hasPerm("drivers.manage")) { toast("إدارة السائقين غير مفتوحة لحسابك — المدير يمكنه يفتحها لك شخصياً", true); return; }
+          if ((act === "car-qr" || act === "print-car-qr-labels" || act === "car-history") && !hasPerm("cars.view")) { toast("عرض السيارات غير مفتوح لحسابك — المدير يمكنه يفتحه لك شخصياً", true); return; }
+          if ((act === "driver-qr" || act === "print-driver-qr-labels" || act === "driver-history") && !hasPerm("drivers.view")) { toast("عرض السائقين غير مفتوح لحسابك — المدير يمكنه يفتحه لك شخصياً", true); return; }
+          if ((act === "ack-odometer-alert" || act === "resolve-odometer-alert") && !hasPerm("alerts.manage")) { toast("اعتماد وحل تنبيهات فرق العداد غير مفتوح لحسابك — المدير يمكنه يفتحه لك شخصياً", true); return; }
+          if ((act === "review-trip-flag" || act === "dismiss-trip-flag") && !hasPerm("trip_flags.manage")) { toast("مراجعة واستبعاد تنبيهات الرحلات المشبوهة غير مفتوح لحسابك — المدير يمكنه يفتحه لك شخصياً", true); return; }
+          if ((act === "approve-device" || act === "block-device") && !hasPerm("devices.manage")) { toast("اعتماد وحظر أجهزة الموظفين غير مفتوح لحسابك — المدير يمكنه يفتحه لك شخصياً", true); return; }
           if ((act === "export-profitability" || act === "profitability-retry") && (!hasPerm("reports.view") || S.role === "maintenance")) { toast("الربحية بصلاحية عرض التقارير فقط — والبيانات المالية لا تظهر لمسؤول الصيانة", true); return; }
           if (act === "demand-retry" && (!hasPerm("reports.view") || S.role === "maintenance")) { toast("توقع الطلب بصلاحية عرض التقارير فقط — ولا يظهر لمسؤول الصيانة", true); return; }
           if (act.startsWith("morning-") && (!hasPerm("reports.view") || S.role === "maintenance")) { toast("تقرير الصباح بصلاحية عرض التقارير فقط — والبيانات المالية لا تظهر لمسؤول الصيانة", true); return; }
@@ -8700,7 +8700,7 @@ function qrSvg(text, pixelSize, label) {
           else if (act === "booking-noshow") {
             const bk = bookingById(id);
             if (bk) confirmDlg("تسجيل عدم حضور العميل — " + bk.clientName,
-              '<p style="font-weight:700;line-height:1.8;margin:0">هيتسجّل الحجز «لم يحضر العميل» ويتحرر تعيين السيارة والسائق لموعد الاستلام ده.</p>',
+              '<p style="font-weight:700;line-height:1.8;margin:0">سيُسجَّل الحجز «لم يحضر العميل» ويتحرر تعيين السيارة والسائق لموعد الاستلام ده.</p>',
               "نعم، لم يحضر",
               async () => { await mutate("bookings.status", { booking_id: bk.id, status: "no_show" }, "سُجّل عدم حضور عميل حجز " + bk.clientName); },
               true);
@@ -8741,9 +8741,9 @@ function qrSvg(text, pixelSize, label) {
             if (!d) return;
             if (d.isCurrentDevice) { toast("لا يمكنك حظر الجهاز الذي تستخدمه الآن — ادخل من جهاز آخر واحظره من هناك", true); return; }
             confirmDlg("حظر جهاز — " + d.userName,
-              '<p style="font-weight:700;line-height:1.8;margin:0">هيتمنع ' + esc(d.userName) +
+              '<p style="font-weight:700;line-height:1.8;margin:0">سيُمنع ' + esc(d.userName) +
               " من تسجيل الدخول والحضور من هذا الجهاز (" + esc(d.deviceLabel || "متصفح") +
-              ") لحد ما تفك الحظر باعتماد الجهاز تاني. بصمة المتصفح ممكن تتغير بمسح بيانات الموقع، وساعتها هيظهر كجهاز جديد بانتظار اعتمادك.</p>",
+              ") حتى تفك الحظر باعتماد الجهاز تاني. بصمة المتصفح ممكن تتغير بمسح بيانات الموقع، وساعتها هيظهر كجهاز جديد بانتظار اعتمادك.</p>",
               "نعم، احظر الجهاز",
               async () => { await mutate("devices.block", { device_id: d.id }, "تم حظر جهاز " + d.userName); },
               true);
@@ -8752,7 +8752,7 @@ function qrSvg(text, pixelSize, label) {
           else if (act === "reset-comm") {
             const key = el.dataset.key;
             const [sid, cid, did] = key.split("|");
-            confirmDlg("إعادة العمولة للتلقائي", '<p style="font-weight:700;line-height:1.8;margin:0">هيتلغي التعديل اليدوي وترجع العمولة للحساب التلقائي المخزن على الحركات. متأكد؟</p>', "نعم، أعدها للتلقائي", () => {
+            confirmDlg("إعادة العمولة للتلقائي", '<p style="font-weight:700;line-height:1.8;margin:0">سيُلغى التعديل اليدوي وترجع العمولة للحساب التلقائي المخزن على الحركات. هل أنت متأكد؟</p>', "نعم، أعدها للتلقائي", () => {
               mutate("commission.reset", { shift_id: sid, car_id: cid, driver_id: did }, "أُعيدت العمولة للحساب التلقائي").then(r => { if (r) closeModal(); });
             }, true);
           }
@@ -8814,7 +8814,7 @@ function qrSvg(text, pixelSize, label) {
           else if (act === "toggle-user") {
             const u = S.users.find(x => x.id === id);
             if (u) confirmDlg(u.status === "نشط" ? "إيقاف حساب" : "تفعيل حساب",
-              '<p style="font-weight:700;line-height:1.8;margin:0">' + (u.status === "نشط" ? "سيُمنع " + esc(u.name) + " من تسجيل الدخول حتى تفعّله تاني." : "سيقدر " + esc(u.name) + " يسجّل دخول من جديد.") + '</p>',
+              '<p style="font-weight:700;line-height:1.8;margin:0">' + (u.status === "نشط" ? "سيُمنع " + esc(u.name) + " من تسجيل الدخول حتى تفعّله تاني." : "سيمكنه " + esc(u.name) + " يسجّل دخول من جديد.") + '</p>',
               u.status === "نشط" ? "نعم، أوقف الحساب" : "نعم، فعّل الحساب",
               async () => { await mutate("users.set_active", { user_id: u.id, is_active: u.status !== "نشط" }, u.status === "نشط" ? "أُوقف حساب " + u.name : "فُعّل حساب " + u.name); },
               u.status === "نشط");
@@ -8835,18 +8835,18 @@ function qrSvg(text, pixelSize, label) {
           }
           else if (act === "print-manifest") {
             const sh = shiftById(ui.manifestShift);
-            if (!sh || !isMyShift(sh)) { toast("لا يمكنك طباعة مانيفستو وردية ليست باسمك", true); return; }
-            showPrintSheet(manifestPrintHTML(sh), "مانيفستو — وردية مسلسل " + sh.serial,
+            if (!sh || !isMyShift(sh)) { toast("لا يمكنك طباعة بيان الحركات وردية ليست باسمك", true); return; }
+            showPrintSheet(manifestPrintHTML(sh), "بيان الحركات — وردية مسلسل " + sh.serial,
               { landscape: true, fileBase: "travitell-manifest-" + sh.date + "-serial" + sh.serial });
           }
           else if (act === "export-manifest") {
             const sh = shiftById(ui.manifestShift);
-            if (!sh || !isMyShift(sh)) { toast("لا يمكنك تصدير مانيفستو وردية ليست باسمك", true); return; }
+            if (!sh || !isMyShift(sh)) { toast("لا يمكنك تصدير بيان الحركات وردية ليست باسمك", true); return; }
             const list = filteredManifest();
             downloadCSV("manifest-" + sh.serial + ".csv",
               [["م", "رقم السيارة", "اسم السائق", "خروج", "دخول", "كم خروج", "كم دخول", "كم الرحلة", "بيان الرحلة", "السعر", "العملة", "طريقة الدفع", "فرع الكازينو", "العميل/الغرفة", "رقم الإيصال", "ملاحظات", "الحالة"]]
                 .concat(list.map((m, i) => [i + 1, carById(m.carId).plate, driverById(m.driverId).name, m.outTime, m.inTime || "", m.kmOut, m.kmIn ?? "", m.kmIn != null ? m.kmIn - m.kmOut : "", m.from + " ← " + m.to, tripTypeOf(m) === "tourism" ? (Number(m.dailyValue) || 0) : (m.price ?? ""), m.currency || "EGP", payLinesText(m), paymentsOf(m).filter(p => p.casino_code).map(p => p.casino_code).join(" + "), m.client || "", m.receipt, m.notes || "", m.status === "closed" ? "مكتملة" : m.status === "open" ? "جارية" : "ملغاة"])));
-            toast("تم تنزيل مانيفستو الوردية " + sh.serial + " (CSV يفتح في إكسيل)");
+            toast("تم تنزيل بيان الحركات الوردية " + sh.serial + " (CSV يفتح في إكسيل)");
           }
           else if (act === "export-profitability") exportProfitability();
           else if (act === "profitability-retry") { PROF.key = ""; PROF.error = ""; refreshProfitability(true); }
@@ -8884,7 +8884,7 @@ function qrSvg(text, pixelSize, label) {
       $("#bellBtn").addEventListener("click", () => {
         if (canSee(PAGES.find(p => p.id === "audit"))) goto("audit");
         else if (S.role === "maintenance") { ui.carsTab = "schedules"; goto("cars"); }
-        else toast("التنبيهات تظهر داخل صفحة العربيات والصيانة لدورك الحالي");
+        else toast("التنبيهات تظهر داخل صفحة السيارات والصيانة لدورك الحالي");
       });
       $("#quickShiftBtn").addEventListener("click", () => {
         if (S.role === "maintenance") { toast("فتح الورديات ليس من صلاحيات مسؤول الصيانة", true); return; }
