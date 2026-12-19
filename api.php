@@ -704,7 +704,7 @@ function userPayload($user)
 function settingsValues()
 {
     $vals = ['commission_normal' => 5.0, 'commission_casino' => 10.0,
-             'attendance_late_after' => '09:00', 'attendance_early_leave_before' => '17:00',
+             'attendance_late_after' => '07:15', 'attendance_early_leave_before' => '19:00',
              'attendance_selfie_required' => '1',
              'shift_close_photos_required' => '1',
              'trip_flag_min_price_egp' => 0.0, 'trip_flag_max_speed_kmh' => 140.0,
@@ -732,6 +732,9 @@ function settingsValues()
             $vals[$r['setting_key']] = (float)$r['setting_value'];
         }
     }
+    // 7-7 shifts: legacy 09:00/17:00 defaults become shift-based.
+    if ($vals['attendance_late_after'] === '09:00') { $vals['attendance_late_after'] = '07:15'; }
+    if ($vals['attendance_early_leave_before'] === '17:00') { $vals['attendance_early_leave_before'] = '19:00'; }
     return $vals;
 }
 
@@ -1181,7 +1184,7 @@ function ownerAlertsForBootstrap($user)
             'id'         => 'carried-' . $cm['movementId'],
             'type'       => 'carried_movement',
             'severity'   => $cm['severity'],
-            'title'      => 'حركة مرحّلة لسه مفتوحة — سيارة ' . $cm['plate'],
+            'title'      => 'حركة مرحّلة ما تزال مفتوحة — سيارة ' . $cm['plate'],
             'message'    => 'السيارة ' . $cm['plate'] . ' (' . $cm['branchName']
                 . ') بره من ' . num0($cm['hoursOut']) . ' ساعة'
                 . ($cm['to'] !== '' ? ' — إلى ' . $cm['to'] : '')
@@ -2849,10 +2852,23 @@ function actionBootstrap($user)
         }
     }
 
+    $myCheckins = [];
+    foreach (qAll("SELECT a.branch_id, a.status, a.recorded_at FROM attendance_records a
+                   WHERE a.user_id = ? AND a.type = 'check_in' AND a.status <> 'rejected'
+                     AND a.recorded_at >= DATE_SUB(NOW(), INTERVAL 36 HOUR)
+                     AND NOT EXISTS (SELECT 1 FROM attendance_records o
+                                     WHERE o.user_id = a.user_id AND o.type = 'check_out'
+                                       AND o.status <> 'rejected' AND o.id > a.id)
+                   ORDER BY a.id DESC", [(int)$user['id']]) as $r) {
+        $myCheckins[] = ['branchId' => sid($r['branch_id']), 'status' => sstr($r['status']),
+                         'date' => dstr($r['recorded_at']), 'time' => substr((string)$r['recorded_at'], 11, 5)];
+    }
+
     $nextSerial = (int)qVal('SELECT COALESCE(MAX(serial), 0) + 1 FROM shifts');
 
     out([
         'user'        => userPayload($user),
+        'myCheckins'  => $myCheckins,
         'csrf'        => $_SESSION['csrf'],
         'settings'    => [
             'commNormal' => num0($settings['commission_normal']),
@@ -4167,7 +4183,7 @@ function morningShareText($d)
     }
     if (!empty($alerts['carried']['available'])
         && (int)$alerts['carried']['count'] > 0) {
-        $alertParts[] = 'حركات مرحّلة لسه مفتوحة '
+        $alertParts[] = 'حركات مرحّلة ما تزال مفتوحة '
             . (int)$alerts['carried']['count']
             . ' (منها ' . (int)$alerts['carried']['overdueCount']
             . ' بره أكتر من 12 ساعة)';
@@ -5713,6 +5729,37 @@ function validateSupervisorForBranch($supervisorId, $branchId)
     return $row;
 }
 
+
+/** Qualifying attendance check-in for opening a shift: same user, same
+ *  branch, on the shift start date (evening 19:00-07:00 keeps start date),
+ *  not rejected, and not already checked out after it. Pending counts. */
+function qualifyingCheckin($userId, $branchId, $shiftDate)
+{
+    return qOne("SELECT a.* FROM attendance_records a
+                 WHERE a.user_id = ? AND a.branch_id = ? AND a.type = 'check_in'
+                   AND a.status <> 'rejected' AND DATE(a.recorded_at) = ?
+                   AND NOT EXISTS (SELECT 1 FROM attendance_records o
+                                   WHERE o.user_id = a.user_id AND o.type = 'check_out'
+                                     AND o.status <> 'rejected' AND o.id > a.id)
+                 ORDER BY a.id DESC LIMIT 1",
+                [(int)$userId, (int)$branchId, $shiftDate]);
+}
+
+
+/** Smart shift from check-in time: 17:00-04:59 => evening (start date is
+ *  the evening's date; after-midnight belongs to previous date), else morning.
+ *  E.g. check-in 18:00 (early for 19:00) => evening automatically. */
+function deriveShiftFromCheckin($recordedAt)
+{
+    $ts = strtotime((string)$recordedAt);
+    $h = (int)date('G', $ts);
+    if ($h >= 17 || $h < 5) {
+        $start = $h < 5 ? $ts - 86400 : $ts;
+        return ['type' => 'evening', 'date' => date('Y-m-d', $start)];
+    }
+    return ['type' => 'morning', 'date' => date('Y-m-d', $ts)];
+}
+
 function actionShiftsOpen($user)
 {
     requirePerm($user, 'shifts.open');
@@ -5742,6 +5789,28 @@ function actionShiftsOpen($user)
         $supervisorId = 0;
     }
     $supervisor = validateSupervisorForBranch($supervisorId, $branchId);
+
+    // Attendance first + smart shift (Ahmed): supervisor must check in at
+    // the branch first; shift type/date are derived from check-in time
+    // (17:00 check-in => evening). Owner opening for others is exempt.
+    if (isSupervisor($user)) {
+        $checkin = qOne("SELECT a.* FROM attendance_records a
+                         WHERE a.user_id = ? AND a.branch_id = ? AND a.type = 'check_in'
+                           AND a.status <> 'rejected'
+                           AND a.recorded_at >= DATE_SUB(NOW(), INTERVAL 36 HOUR)
+                           AND NOT EXISTS (SELECT 1 FROM attendance_records o
+                                           WHERE o.user_id = a.user_id AND o.type = 'check_out'
+                                             AND o.status <> 'rejected' AND o.id > a.id)
+                         ORDER BY a.id DESC LIMIT 1",
+                        [(int)$user['id'], $branchId]);
+        if ($checkin === null) {
+            failValidation('سجّل دخولك على فرع ' . $branch['name']
+                . ' أولاً من صفحة الحضور والانصراف، وبعدها يمكنك فتح وردية عليه');
+        }
+        $derived = deriveShiftFromCheckin($checkin['recorded_at']);
+        $type = $derived['type'];
+        $date = $derived['date'];
+    }
 
     txBegin();
     // Serialize opens per branch (duplicate check + custody chain): the
@@ -12382,7 +12451,7 @@ function attendanceDecodePhoto($b, $settings)
         && $settings['attendance_selfie_required'] === '1';
     if ($photo === null || $photo === '') {
         if ($required) {
-            failValidation('لازم تلتقط سيلفي من مكانك عشان تسجل — الصورة بتظهر للإدارة فقط');
+            failValidation('يجب التقاط صورة من مكانك للتسجيل — تظهر الصورة للإدارة فقط');
         }
         return null;
     }
@@ -12518,16 +12587,45 @@ function actionAttendanceRecord($user, $type)
     }
 
     $settings = settingsValues();
-    $nowTime = date('H:i');
-    $isLate = $type === 'check_in' && $nowTime > $settings['attendance_late_after'];
-    $isEarly = $type === 'check_out' && $nowTime < $settings['attendance_early_leave_before'];
+    // 7-7 shifts (07:00-19:00 / 19:00-07:00): late vs nearest shift start
+    // + grace (attLateAfter is the morning threshold, default 07:15);
+    // early checkout vs the open check-in's shift end (start + 12h).
+    $graceMin = 15;
+    if (preg_match('/^(\d{2}):(\d{2})$/', $settings['attendance_late_after'], $gm)) {
+        $g = ((int)$gm[1] * 60 + (int)$gm[2]) - 420;
+        if ($g >= 0 && $g <= 120) { $graceMin = $g; }
+    }
+    $nowTs = time();
+    $starts = [strtotime(date('Y-m-d') . ' 07:00'), strtotime(date('Y-m-d') . ' 19:00'),
+               strtotime(date('Y-m-d', $nowTs - 86400) . ' 19:00'),
+               strtotime(date('Y-m-d', $nowTs + 86400) . ' 07:00')];
+    $nearestStart = $starts[0];
+    foreach ($starts as $cand) {
+        if (abs($nowTs - $cand) < abs($nowTs - $nearestStart)) { $nearestStart = $cand; }
+    }
+    $isLate = $type === 'check_in' && $nowTs > $nearestStart + $graceMin * 60;
+    $isEarly = false;
+    if ($type === 'check_out') {
+        $openIn = attendanceLastRecord((int)$user['id']);
+        if ($openIn !== null && $openIn['type'] === 'check_in') {
+            $inTs = strtotime((string)$openIn['recorded_at']);
+            $inStarts = [strtotime(date('Y-m-d', $inTs) . ' 07:00'),
+                         strtotime(date('Y-m-d', $inTs) . ' 19:00'),
+                         strtotime(date('Y-m-d', $inTs - 86400) . ' 19:00')];
+            $inStart = $inStarts[0];
+            foreach ($inStarts as $cand) {
+                if (abs($inTs - $cand) < abs($inTs - $inStart)) { $inStart = $cand; }
+            }
+            $isEarly = $nowTs < $inStart + 12 * 3600 - 900;
+        }
+    }
 
     // Status: inside + accurate GPS = approved. Outside needs a reason and
     // waits for approval. No branch location / poor accuracy also waits.
     $status = 'approved';
     if ($inside === false) {
         if ($reason === '') {
-            failValidation('أنت خارج نطاق الفرع — اكتب سبب التسجيل من هنا عشان يتبعت للاعتماد');
+            failValidation('أنت خارج نطاق الفرع — اكتب سبب التسجيل من هنا ليُرسل للاعتماد');
         }
         $status = 'pending';
     } elseif ($inside === null) {
@@ -12552,14 +12650,14 @@ function actionAttendanceRecord($user, $type)
     $last = attendanceLastRecord((int)$user['id'], true);
     if ($last !== null && strtotime((string)$last['recorded_at']) > time() - 60
         && $last['type'] === $type) {
-        failConflict('لسه مسجل من لحظات — استنى دقيقة وحاول تاني');
+        failConflict('تم التسجيل منذ لحظات — انتظر دقيقة وحاول مجدداً');
     }
     if ($type === 'check_in' && $last !== null && $last['type'] === 'check_in') {
         failConflict('أنت مسجل حضور بالفعل من ' . substr((string)$last['recorded_at'], 0, 16)
             . ' — سجل انصراف الأول');
     }
     if ($type === 'check_out' && ($last === null || $last['type'] !== 'check_in')) {
-        failConflict('مفيش حضور مفتوح تسجل عليه انصراف');
+        failConflict('لا يوجد حضور مفتوح لتسجيل الانصراف عليه');
     }
     $photoPath = attendanceSavePhoto($photoDecoded);
     q('INSERT INTO attendance_records

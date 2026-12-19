@@ -198,15 +198,15 @@ for token in ['function attendanceDecodePhoto', 'function attendanceSavePhoto',
               'function actionAttendancePhoto', 'getimagesizefromstring',
               'imagecreatefromstring', 'random_bytes(16)', 'uploads/attendance/',
               'attendance_selfie_required', 'attendance.photo',
-              'لازم تلتقط سيلفي', 'الصورة بتظهر للإدارة فقط', "'photoUrl'",
+              'يجب التقاط صورة', 'تظهر الصورة للإدارة فقط', "'photoUrl'",
               ';photo:', 'photo_view:1']:
     check(token in api, f'api.php selfie: {token}')
 check("'photoPath'" not in api.split('function shapeAttendance')[1].split('function attendanceSelectSql')[0],
       'shapeAttendance never exposes stored photo_path')
 for token in ['function attSelfieModal', 'getUserMedia', 'facingMode: "user"',
               'capture="user"', 'function attCompressImage', 'function attPhotoThumb',
-              'data-att-photo', 'attSelfieReq', 'السيلفي إجباري عند الحضور والانصراف',
-              'الصورة بتظهر للإدارة فقط', 'photo: photo']:
+              'data-att-photo', 'attSelfieReq', 'الصورة إجبارية عند الحضور والانصراف',
+              'تظهر الصورة للإدارة فقط', 'photo: photo']:
     check(token in html, f'index.html selfie UI: {token}')
 mig2_path = os.path.join(ROOT, 'migration-selfie.sql')
 check(os.path.isfile(mig2_path), 'migration-selfie.sql exists')
@@ -724,7 +724,7 @@ for token in ['RENDER.fleet', 'function refreshFleet', 'function fleetPing',
               'S.fleet = d.fleet || null',
               'navigator.geolocation.getCurrentPosition',
               'maximumAge: 0',
-              'الموقع على خرائط جوجل', 'موقع قديم — مش الموقع الحالي',
+              'الموقع على خرائط جوجل', 'موقع قديم — ليس الموقع الحالي',
               'لا يوجد موقع مشارَك لهذه الرحلة بعد',
               'لا يوجد موعد رجوع متوقع مسجل',
               'متأخرة عن موعد الرجوع', 'من مدة الحجز المتوقعة',
@@ -1568,7 +1568,7 @@ console.log(JSON.stringify({
   custodyUnavailable: custNone.includes("غير متاح بصلاحياتك"),
   recvAging: recv.includes("7000") && recv.includes("أكثر من 60 يوماً") && recv.includes("تجاوز حد الرصيد"),
   attendanceLists: att.includes("زياد") && att.includes("09:40") && att.includes("موظف غائب") && att.includes("لا يعني غياباً مؤكداً"),
-  alertsPartial: alerts.includes("7 تنبيه") && alerts.includes("غير متاح بصلاحياتك") && alerts.includes("صيانة تنبؤية متأخرة/قريبة") && alerts.includes("حركات مرحّلة لسه مفتوحة"),
+  alertsPartial: alerts.includes("7 تنبيه") && alerts.includes("غير متاح بصلاحياتك") && alerts.includes("صيانة تنبؤية متأخرة/قريبة") && alerts.includes("حركات مرحّلة ما تزال مفتوحة"),
   bookingsToday: bk.includes("عميل") && bk.includes("10:00") && bk.includes("حجز قائم"),
   carsOutOverdue: cars.includes("متأخرة عن الرجوع المتوقع") && cars.includes("أ ب ج 123"),
   shareWa: share.includes("https://wa.me/?text=") && share.includes("morning-copy"),
@@ -3018,6 +3018,23 @@ check('آخر 300 قيد' in html and 'myNames.some' not in html
       and 'حالة غير معروفة' in html and 'تفاصيل تقنية (IP / المتصفح)' in html
       and 'S.odometerAlerts' in html.split('id: "audit"')[1][:300],
       'audit badge counts, 300 note, no branch-name filter, unknown Arabic, IP/UA details')
+
+check('qualifyingCheckin' in api and 'سجّل دخولك على فرع' in api
+      and "a.status <> 'rejected'" in api and 'myCheckins' in api,
+      'attendance-first shift open server-enforced, pending counts, rejected excluded')
+check('attendanceFlowBanner' in html and 'تسجيل دخول على الفرع' in html
+      and 'صباحية 7 صباحاً–7 مساءً' in html and 'مسائية 7 مساءً–7 صباحاً' in html
+      and 'shiftWindowNow' in html and 'attBranchSel' in html,
+      'attendance-first UI flow + 7-7 shift labels/defaults')
+check("'attendance_late_after' => '07:15'" in api and 'nearestStart' in api,
+      'shift-based late/early thresholds 7-7')
+
+check(all(w not in html for w in ['لسه','عشان','دلوقتي','مفيش','مش قادر']),
+      'formal Arabic UI: no common colloquial words')
+
+check('deriveShiftFromCheckin' in api and '$h >= 17 || $h < 5' in api
+      and 'deriveShiftWindow' in html and 'h >= 17 || h < 5' in html,
+      'smart shift from check-in time: 18:00 => evening')
 
 print('\n%d failures' % len(fails))
 sys.exit(1 if fails else 0)
